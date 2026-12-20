@@ -1,0 +1,13 @@
+node_modules/
+dist/
+artifacts/
+cache/
+coverage/
+types/
+contracts/ignition/deployments/chain-31337/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.tsbuildinfo
+.claude/settings.local.json

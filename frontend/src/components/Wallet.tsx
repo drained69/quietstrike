@@ -1,0 +1,256 @@
+import {
+  useConfidentialBalance,
+  useConfidentialIsOperator,
+  useConfidentialSetOperator,
+  useIsConfidentialTokenValid,
+  usePendingUnshield,
+  useResumeUnshield,
+  useRevokePermits,
+  useShield,
+  useUnshield,
+} from '@zama-fhe/react-sdk';
+import { useState } from 'react';
+import { type Address, formatUnits, parseUnits } from 'viem';
+import { useAccount, useReadContract } from 'wagmi';
+import { ADDR, FAUCET_ABI, FAUCET_KIND, MINT_ABI } from '../lib/deployment';
+import { errorMessage, formatUnits6, parseUnits6 } from '../lib/format';
+import { useTx } from '../lib/useTx';
+import { usePermit } from './Desk';
+import { TxStatus } from './TxStatus';
+
+const TOKENS = [
+  {
+    key: 'BTC',
+    symbol: 'cBTC',
+    underlying: 'mBTC',
+    erc20: ADDR.mBTC,
+    wrapper: ADDR.cBTC,
+    decimals: 8,
+    faucet: FAUCET_KIND.mBTC,
+  },
+  {
+    key: 'USDC',
+    symbol: 'cUSDC',
+    underlying: 'USDC',
+    erc20: ADDR.mUSDC,
+    wrapper: ADDR.cUSDC,
+    decimals: 6,
+    faucet: FAUCET_KIND.mUSDC,
+  },
+] as const;
+
+export function Wallet() {
+  const permit = usePermit();
+  const revoke = useRevokePermits();
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h3 className="mono-title">Confidential wallet</h3>
+        {permit.hasPermit ? (
+          <span className="head-actions">
+            <span className="tag tag-green">permit active</span>
+            <button
+              className="btn btn-outline btn-sm"
+              title="Wipe this browser's decryption keypair and every permit that uses it"
+              disabled={revoke.isPending}
+              onClick={() => revoke.mutate()}
+            >
+              Lock
+            </button>
+          </span>
+        ) : (
+          <button className="btn btn-dark btn-sm" disabled={permit.isGranting} onClick={() => permit.grant()}>
+            {permit.isGranting ? 'Sign in wallet…' : 'Sign decryption permit'}
+          </button>
+        )}
+      </div>
+      <p className="muted small">
+        Balances are ERC-7984 ciphertexts. One EIP-712 permit lets the Zama relayer re-encrypt them for your key only.
+      </p>
+      {permit.error && <p className="error small">{errorMessage(permit.error)}</p>}
+      {TOKENS.map((t) => (
+        <TokenRow key={t.key} token={t} hasPermit={permit.hasPermit} />
+      ))}
+    </div>
+  );
+}
+
+function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPermit: boolean }) {
+  const { address } = useAccount();
+  const tx = useTx();
+  const [amount, setAmount] = useState('');
+
+  const balance = useConfidentialBalance({ address: token.wrapper, account: address }, { enabled: hasPermit });
+  const publicBal = useReadContract({
+    address: token.erc20,
+    abi: FAUCET_ABI,
+    functionName: 'balanceOf',
+    args: [address as Address],
+    query: { enabled: !!address },
+  });
+  const isOperator = useConfidentialIsOperator({
+    address: token.wrapper,
+    spender: ADDR.options,
+    holder: address,
+  });
+  const setOperator = useConfidentialSetOperator(token.wrapper);
+  const shield = useShield({ address: token.wrapper });
+  const unshield = useUnshield(token.wrapper);
+  const pendingUnshield = usePendingUnshield(token.wrapper);
+  const resume = useResumeUnshield(token.wrapper);
+  const listed = useIsConfidentialTokenValid({
+    confidentialTokenAddress: token.wrapper,
+  });
+
+  const faucet = () =>
+    (token.faucet === 'mint'
+      ? tx.send(`Mint 100,000 ${token.underlying}`, {
+          address: token.erc20,
+          abi: MINT_ABI,
+          functionName: 'mint',
+          args: [address, 100_000n * 10n ** BigInt(token.decimals)],
+        })
+      : tx.send(`Faucet ${token.underlying}`, {
+          address: token.erc20,
+          abi: FAUCET_ABI,
+          functionName: 'faucet',
+        })
+    ).catch(() => {});
+
+  /** An unshield is two transactions with a public decryption in between; finish one that was interrupted. */
+  const doResume = () =>
+    tx
+      .run(
+        `Finish interrupted unshield of ${token.symbol}`,
+        () => resume.mutateAsync({ unwrapTxHash: pendingUnshield.data! }),
+        { refresh: true },
+      )
+      .catch(() => {});
+
+  const doShield = () =>
+    tx
+      .run(
+        `Shield ${amount} ${token.underlying} → ${token.symbol}`,
+        async () => {
+          await shield.mutateAsync({
+            amount: parseUnits(amount, token.decimals),
+          });
+          setAmount('');
+          await publicBal.refetch();
+        },
+        { refresh: true },
+      )
+      .catch(() => {});
+
+  const doUnshield = () =>
+    tx
+      .run(
+        `Unshield ${amount} ${token.symbol} (decrypt + finalize)`,
+        async () => {
+          await unshield.mutateAsync({ amount: parseUnits6(amount) });
+          setAmount('');
+          await publicBal.refetch();
+        },
+        { refresh: true },
+      )
+      .catch(() => {});
+
+  const approve = () =>
+    tx
+      .run(
+        `Approve options contract on ${token.symbol}`,
+        () =>
+          setOperator.mutateAsync({
+            operator: ADDR.options,
+            until: Math.floor(Date.now() / 1000) + 30 * 86_400,
+          }),
+        { refresh: true },
+      )
+      .catch(() => {});
+
+  const pub = publicBal.data as bigint | undefined;
+  const validAmount = /^\d*\.?\d+$/.test(amount.trim()) && Number(amount) > 0;
+
+  return (
+    <div className="token-row">
+      <div className="token-head">
+        <div>
+          <div className="token-symbol">
+            {token.symbol}
+            {listed.data ? (
+              <span className="tag tag-green" title="Listed in Zama's ConfidentialTokenWrappersRegistry">
+                Zama registry ✓
+              </span>
+            ) : (
+              <span className="tag" title="Not in Zama's wrapper registry: a demo wrapper deployed with this app">
+                demo wrapper
+              </span>
+            )}
+          </div>
+          <div
+            className="muted small mono"
+            title="Plain ERC-20 balance, visible to everyone. Shield it to make it confidential."
+          >
+            wallet {pub === undefined ? '—' : Number(formatUnits(pub, token.decimals)).toLocaleString('en-US')}{' '}
+            {token.underlying} · public
+          </div>
+        </div>
+        <div className="token-balance">
+          {!hasPermit ? (
+            <span className="cipher" title="Encrypted. Sign the decryption permit to read it.">
+              ••••••
+            </span>
+          ) : balance.isLoading ? (
+            <span className="muted">decrypting…</span>
+          ) : balance.error ? (
+            <span className="error small" title={errorMessage(balance.error)}>
+              error
+            </span>
+          ) : (
+            <>
+              {formatUnits6(balance.data)}
+              <span className="token-unit">{token.symbol}</span>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="token-actions">
+        <button className="btn btn-outline btn-sm" onClick={faucet}>
+          Faucet
+        </button>
+        <input
+          className="input input-sm"
+          placeholder="amount"
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+        />
+        <button className="btn btn-dark btn-sm" disabled={!validAmount} onClick={doShield}>
+          Shield
+        </button>
+        <button className="btn btn-outline btn-sm" disabled={!validAmount} onClick={doUnshield}>
+          Unshield
+        </button>
+        {pendingUnshield.data && (
+          <button className="btn btn-dark btn-sm" onClick={doResume}>
+            Resume unshield
+          </button>
+        )}
+        {isOperator.data ? (
+          <span className="tag" title="The desk can pull this token as collateral when you write an option">
+            desk approved ✓
+          </span>
+        ) : (
+          <button
+            className="btn btn-outline btn-sm"
+            onClick={approve}
+            title="Needed on both tokens to write and to exercise: every option moves cBTC and cUSDC (one leg is an encrypted zero) so a call and a put look the same. Buying needs no approval."
+          >
+            Approve desk
+          </button>
+        )}
+      </div>
+      <TxStatus state={tx.state} />
+    </div>
+  );
+}

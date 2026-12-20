@@ -1,0 +1,632 @@
+import {
+  useConfidentialIsOperator,
+  useConfidentialTransferAndCall,
+  useDecryptPublicValues,
+  useDecryptValues,
+} from '@zama-fhe/react-sdk';
+import { useEffect, useState } from 'react';
+import { type Address, type Hex, encodeAbiParameters, getAddress, isAddress, zeroAddress } from 'viem';
+import { useChainNow } from '../lib/useChainTime';
+import { useAccount, useReadContract, useReadContracts } from 'wagmi';
+import { ACTION_BID, ACTION_BUY, ADDR, OPTIONS_ABI } from '../lib/deployment';
+import { errorMessage, formatExpiry, formatUnits6, parseUnits6, shortAddr } from '../lib/format';
+import { useTx } from '../lib/useTx';
+import { usePermit } from './Desk';
+import { TxStatus } from './TxStatus';
+
+const STATUS = ['None', 'Open', 'Pending', 'Active', 'Settled', 'Cancelled', 'Auction', 'Awarding'] as const;
+
+/** Bidding windows offered when the writer starts a sealed-bid auction. */
+const WINDOWS = [
+  { label: '10m', secs: 600 },
+  { label: '1h', secs: 3_600 },
+  { label: '1d', secs: 86_400 },
+];
+
+type AuctionView = { biddingEnd: bigint; bidders: number; settled: boolean; winner: Hex };
+
+type OptionView = {
+  writer: Address;
+  holder: Address;
+  pendingBuyer: Address;
+  taker: Address;
+  expiry: bigint;
+  status: number;
+  isCall: Hex; // ebool: call vs put is encrypted
+  size: Hex;
+  strike: Hex;
+  premium: Hex;
+  collateralBase: Hex;
+  collateralQuote: Hex;
+  payBase: Hex;
+  payQuote: Hex;
+  funded: Hex;
+  purchaseOk: Hex;
+  exercised: Hex;
+};
+
+type Row = {
+  id: bigint;
+  o: OptionView;
+  approved: boolean;
+  disclosed: boolean;
+  consented: boolean;
+  auction: AuctionView | undefined;
+  hasBid: boolean;
+  bidHandle: Hex | undefined;
+};
+
+const callData = (action: number, id: bigint) =>
+  encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }], [action, id]);
+
+const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+/** Relayer results come back as booleans, bigints or strings depending on the transport. */
+const asBool = (x: unknown): boolean | undefined =>
+  x === undefined ? undefined : x === true || x === 1n || x === 1 || x === 'true';
+
+const READS = 7; // contract reads per option
+
+export function OptionBook() {
+  const { address } = useAccount();
+  const [filter, setFilter] = useState<'mine' | 'all'>('mine');
+
+  const count = useReadContract({
+    address: ADDR.options,
+    abi: OPTIONS_ABI,
+    functionName: 'optionCount',
+  });
+  const n = Number((count.data as bigint | undefined) ?? 0n);
+  const ids = Array.from({ length: n }, (_, i) => BigInt(n - i)); // newest first
+
+  const reads = useReadContracts({
+    contracts: ids.flatMap((id) => [
+      {
+        address: ADDR.options,
+        abi: OPTIONS_ABI,
+        functionName: 'getOption',
+        args: [id],
+      },
+      {
+        address: ADDR.options,
+        abi: OPTIONS_ABI,
+        functionName: 'isApprovedTaker',
+        args: [id, address],
+      },
+      {
+        address: ADDR.options,
+        abi: OPTIONS_ABI,
+        functionName: 'isDisclosed',
+        args: [id],
+      },
+      {
+        address: ADDR.options,
+        abi: OPTIONS_ABI,
+        functionName: 'disclosureConsent',
+        args: [id, address],
+      },
+      { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'getAuction', args: [id] },
+      { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'hasBid', args: [id, address] },
+      { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'bidOf', args: [id, address] },
+    ]),
+    query: { enabled: n > 0 && !!address, refetchInterval: 12_000 },
+  });
+
+  const rows = ids
+    .map((id, i) => {
+      const at = (k: number) => reads.data?.[i * READS + k]?.result;
+      return {
+        id,
+        o: at(0) as OptionView | undefined,
+        approved: (at(1) as boolean | undefined) ?? false,
+        disclosed: (at(2) as boolean | undefined) ?? false,
+        consented: (at(3) as boolean | undefined) ?? false,
+        auction: at(4) as AuctionView | undefined,
+        hasBid: (at(5) as boolean | undefined) ?? false,
+        bidHandle: at(6) as Hex | undefined,
+      };
+    })
+    .filter((r): r is Row => !!r.o)
+    .filter(
+      (r) =>
+        filter === 'all' ||
+        same(r.o.writer, address) ||
+        same(r.o.holder, address) ||
+        same(r.o.pendingBuyer, address) ||
+        r.approved,
+    );
+
+  return (
+    <div className="book">
+      <div className="book-head">
+        <h3 className="mono-title">Option book</h3>
+        <div className="seg">
+          <button className={filter === 'mine' ? 'on' : ''} onClick={() => setFilter('mine')}>
+            Mine & offered to me
+          </button>
+          <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
+            Everything on-chain
+          </button>
+        </div>
+      </div>
+      <div className="book-cols mono small muted">
+        <div>#</div>
+        <div>Type</div>
+        <div>Size</div>
+        <div>Strike</div>
+        <div>Premium</div>
+        <div>Expiry</div>
+        <div>Stage</div>
+        <div />
+      </div>
+      {rows.length === 0 && (
+        <div className="book-empty muted">
+          {n === 0 ? 'No options written yet. Write the first one above.' : 'Nothing for this wallet yet.'}
+        </div>
+      )}
+      {rows.map((r) => (
+        <OptionRow key={r.id.toString()} {...r} />
+      ))}
+    </div>
+  );
+}
+
+function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bidHandle }: Row) {
+  const { address } = useAccount();
+  const permit = usePermit();
+  const tx = useTx();
+  const publicDecrypt = useDecryptPublicValues();
+  const disclosedTerms = useDecryptPublicValues();
+  const sendQuote = useConfidentialTransferAndCall({ address: ADDR.cUSDC });
+  const baseOp = useConfidentialIsOperator({ address: ADDR.cBTC, spender: ADDR.options, holder: address });
+  const quoteOp = useConfidentialIsOperator({ address: ADDR.cUSDC, spender: ADDR.options, holder: address });
+  const deskApproved = baseOp.data === true && quoteOp.data === true;
+  const [open, setOpen] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const [shareTo, setShareTo] = useState('');
+  const [bidAmount, setBidAmount] = useState('');
+  const [windowSecs, setWindowSecs] = useState(WINDOWS[1].secs);
+  const [bidError, setBidError] = useState('');
+
+  const isWriter = same(o.writer, address);
+  const isHolder = same(o.holder, address);
+  const isParty = isWriter || isHolder;
+  const canSeeTerms = isParty || approved;
+  const now = useChainNow();
+  const expired = now >= Number(o.expiry);
+  const status = STATUS[o.status] ?? 'None';
+
+  // Sealed-bid RFQ. Invited bidders get the contract terms but never the premium, which is the secret reserve.
+  const auctioned = !!auction && auction.biddingEnd > 0n;
+  const biddingOpen = status === 'Auction' && auction !== undefined && now < Number(auction.biddingEnd);
+  const ownBid = hasBid && bidHandle && !/^0x0+$/.test(bidHandle) ? bidHandle : undefined;
+  const seesPremium = isParty || !auctioned;
+
+  const termHandles = [o.isCall, o.size, o.strike, ...(seesPremium ? [o.premium] : []), o.payBase, o.payQuote];
+  const partyHandles = isParty ? [o.collateralBase, o.collateralQuote, o.exercised] : [];
+  const inputs = [...termHandles, ...partyHandles, ...(ownBid ? [ownBid] : [])].map((h) => ({
+    encryptedValue: h,
+    contractAddress: ADDR.options,
+  }));
+  const clear = useDecryptValues(inputs, {
+    enabled: reveal && permit.hasPermit && canSeeTerms,
+  });
+  const v = (h: Hex) => clear.data?.[h] as bigint | boolean | undefined;
+
+  // Disclosed terms are public: anyone fetches them from the relayer, no permit or ACL needed.
+  useEffect(() => {
+    if (disclosed && !disclosedTerms.data && !disclosedTerms.isPending) {
+      disclosedTerms.mutate([o.isCall, o.size, o.strike, o.premium]);
+    }
+  }, [disclosed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pub = (h: Hex) => disclosedTerms.data?.clearValues[h] as bigint | undefined;
+  /** Call vs put, once this wallet decrypted it or both parties disclosed it. */
+  const isCall = asBool(reveal ? v(o.isCall) : undefined) ?? asBool(disclosedTerms.data?.clearValues[o.isCall]);
+
+  const enc = (h: Hex, unit: string) => {
+    const x = v(h) ?? pub(h);
+    if ((reveal || pub(h) !== undefined) && x !== undefined) return `${formatUnits6(x as bigint)} ${unit}`;
+    return (
+      <span className="cipher" title={h}>
+        {h.slice(0, 6)}…{h.slice(-4)}
+      </span>
+    );
+  };
+
+  const doReveal = async () => {
+    if (!permit.hasPermit) await permit.grant();
+    setReveal(true);
+    setOpen(true);
+  };
+
+  const call = (label: string, functionName: string, args: readonly unknown[]) =>
+    tx
+      .send(label, {
+        address: ADDR.options,
+        abi: OPTIONS_ABI,
+        functionName,
+        args,
+      })
+      .catch(() => {});
+
+  /** Fetch the KMS-signed public decryption of `purchaseOk` and verify it on-chain. */
+  const confirm = async () => {
+    try {
+      const res = await tx.run('Public decryption of the funding bit (KMS)', () =>
+        publicDecrypt.mutateAsync([o.purchaseOk]),
+      );
+      const raw = res.clearValues[o.purchaseOk];
+      const ok = raw === true || raw === 1n || raw === 'true' || raw === 1;
+      await call(ok ? 'Confirm purchase (funded)' : 'Settle failed purchase (refund)', 'confirmPurchase', [
+        id,
+        ok,
+        res.decryptionProof,
+      ]);
+    } catch {
+      /* shown by TxStatus */
+    }
+  };
+
+  /** Buy in one transaction: send the encrypted premium with confidentialTransferAndCall. The contract's ERC-7984
+   *  receiver returns an encrypted "ok", and the token refunds automatically if the amount is wrong. */
+  const payAndCall = (label: string, amount: bigint | undefined, action: number) => {
+    if (amount === undefined) return;
+    tx.run(
+      label,
+      () =>
+        sendQuote.mutateAsync({
+          to: ADDR.options,
+          amount,
+          data: callData(action, id),
+        }),
+      {
+        refresh: true,
+      },
+    ).catch(() => {});
+  };
+  const premium = v(o.premium) as bigint | undefined;
+  const myBid = ownBid ? (v(ownBid) as bigint | undefined) : undefined;
+
+  /** Sealed bid: the encrypted amount goes to the contract with confidentialTransferAndCall. A bid under the
+   *  secret reserve comes straight back from the token, and nobody, the writer included, can read it. */
+  const placeBid = () => {
+    setBidError('');
+    let amount: bigint;
+    try {
+      amount = parseUnits6(bidAmount);
+    } catch (e) {
+      return setBidError(errorMessage(e));
+    }
+    payAndCall('Place sealed bid (encrypted)', amount, ACTION_BID);
+  };
+
+  /** Fetch the KMS-signed winner address and let the contract verify it. */
+  const settleAuction = async () => {
+    if (!auction) return;
+    try {
+      const res = await tx.run('Public decryption of the winner (KMS)', () =>
+        publicDecrypt.mutateAsync([auction.winner]),
+      );
+      const raw = String(res.clearValues[auction.winner] ?? zeroAddress);
+      const winner = isAddress(raw) ? getAddress(raw) : zeroAddress;
+      await call(
+        winner === zeroAddress ? 'Close auction: no winning bid' : `Award to ${shortAddr(winner)}`,
+        'settleAuction',
+        [id, winner, res.decryptionProof],
+      );
+    } catch {
+      /* shown by TxStatus */
+    }
+  };
+  // What the holder delivers to exercise: QUOTE for a call, BASE for a put. The other leg is an encrypted zero.
+  const exerciseCost = isCall === undefined ? undefined : (v(isCall ? o.payQuote : o.payBase) as bigint | undefined);
+  const payUnit = isCall ? 'cUSDC' : 'cBTC';
+  const typeTag =
+    isCall === undefined ? (
+      <span className="tag tag-cipher" title="Call or put is encrypted">
+        ••••
+      </span>
+    ) : (
+      <span className={`tag ${isCall ? '' : 'tag-ink'}`}>{isCall ? 'CALL' : 'PUT'}</span>
+    );
+
+  const exercised = v(o.exercised);
+  const roleTag = isWriter
+    ? 'writer'
+    : isHolder
+      ? 'holder'
+      : same(o.pendingBuyer, address)
+        ? 'buyer'
+        : approved
+          ? 'offered to you'
+          : null;
+
+  return (
+    <div className={`book-row${open ? ' open' : ''}`}>
+      <div className="book-cols" onClick={() => setOpen(!open)}>
+        <div className="mono">{id.toString()}</div>
+        <div>{typeTag}</div>
+        <div>{enc(o.size, 'cBTC')}</div>
+        <div>{enc(o.strike, 'cUSDC')}</div>
+        <div>
+          {seesPremium || pub(o.premium) !== undefined ? (
+            <>
+              {enc(o.premium, 'cUSDC')}
+              {isWriter && (status === 'Auction' || status === 'Awarding') && (
+                <span className="muted small"> reserve</span>
+              )}
+            </>
+          ) : (
+            <span className="muted">sealed bids</span>
+          )}
+        </div>
+        <div className="small">
+          {formatExpiry(o.expiry)}
+          {expired && <span className="muted"> · expired</span>}
+        </div>
+        <div>
+          <span className={`stage stage-${status.toLowerCase()}`}>{status}</span>
+          {roleTag && <span className="role">{roleTag}</span>}
+        </div>
+        <div className="row-toggle">{open ? '−' : '+'}</div>
+      </div>
+
+      {open && (
+        <div className="book-detail">
+          <div className="detail-meta mono small">
+            <div>
+              <span>writer</span> {shortAddr(o.writer)}
+            </div>
+            <div>
+              <span>holder</span> {o.holder === zeroAddress ? '—' : shortAddr(o.holder)}
+            </div>
+            <div>
+              <span>counterparty</span> {o.taker === zeroAddress ? 'RFQ' : shortAddr(o.taker)}
+            </div>
+            <div>
+              <span>exercise cost</span>{' '}
+              {isCall === undefined ? enc(o.payQuote, '') : enc(isCall ? o.payQuote : o.payBase, payUnit)}
+            </div>
+            {isParty && (
+              <>
+                <div>
+                  <span>collateral left</span>{' '}
+                  {isCall === undefined
+                    ? enc(o.collateralBase, '')
+                    : enc(isCall ? o.collateralBase : o.collateralQuote, isCall ? 'cBTC' : 'cUSDC')}
+                </div>
+                <div>
+                  <span>exercised</span>{' '}
+                  {reveal && exercised !== undefined ? String(exercised) : <span className="cipher">ebool</span>}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="detail-actions">
+            {canSeeTerms && !reveal && (
+              <button className="btn btn-outline btn-sm" onClick={doReveal} disabled={permit.isGranting}>
+                Decrypt terms
+              </button>
+            )}
+            {!canSeeTerms && !disclosed && (
+              <span className="muted small">Terms are encrypted. You have no ACL access.</span>
+            )}
+            {clear.error && <span className="error small">{errorMessage(clear.error)}</span>}
+
+            {((status === 'Open' && !expired) || biddingOpen) && isWriter && (
+              <>
+                <input
+                  className="input input-sm mono"
+                  placeholder="0x… market maker"
+                  value={shareTo}
+                  onChange={(e) => setShareTo(e.target.value.trim())}
+                />
+                <button
+                  className="btn btn-outline btn-sm"
+                  disabled={!isAddress(shareTo)}
+                  onClick={() =>
+                    call(biddingOpen ? 'Invite bidder (grant ACL)' : 'Share terms (grant ACL)', 'shareTerms', [
+                      id,
+                      getAddress(shareTo),
+                    ])
+                  }
+                >
+                  {biddingOpen ? 'Invite bidder' : 'Share terms'}
+                </button>
+              </>
+            )}
+            {status === 'Open' && isWriter && !expired && (
+              <>
+                {o.taker === zeroAddress && !auctioned && (
+                  <>
+                    <div className="seg seg-sm">
+                      {WINDOWS.map((w) => (
+                        <button
+                          key={w.label}
+                          className={windowSecs === w.secs ? 'on' : ''}
+                          disabled={now + w.secs >= Number(o.expiry)}
+                          onClick={() => setWindowSecs(w.secs)}
+                        >
+                          {w.label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      className="btn btn-dark btn-sm"
+                      title="Your premium becomes a secret reserve. Start before inviting makers so they never see it."
+                      disabled={now + windowSecs >= Number(o.expiry)}
+                      onClick={() =>
+                        call('Start sealed-bid auction', 'startAuction', [id, BigInt(Math.floor(now) + windowSecs)])
+                      }
+                    >
+                      Start sealed-bid auction
+                    </button>
+                  </>
+                )}
+                <button className="btn btn-outline btn-sm" onClick={() => call('Cancel offer', 'cancelOffer', [id])}>
+                  Cancel
+                </button>
+              </>
+            )}
+            {status === 'Auction' && auction && (
+              <span className="tag">
+                {auction.bidders} sealed bid{auction.bidders === 1 ? '' : 's'} ·{' '}
+                {biddingOpen ? `closes ${formatExpiry(auction.biddingEnd)}` : 'bidding closed'}
+              </span>
+            )}
+            {biddingOpen && approved && !isWriter && !hasBid && (
+              <>
+                <div className="input-wrap input-wrap-sm">
+                  <input
+                    className="input input-sm"
+                    placeholder="your bid"
+                    inputMode="decimal"
+                    value={bidAmount}
+                    onChange={(e) => setBidAmount(e.target.value)}
+                  />
+                  <em>cUSDC</em>
+                </div>
+                <button className="btn btn-dark btn-sm" disabled={!bidAmount} onClick={placeBid}>
+                  Place sealed bid
+                </button>
+                {bidError && <span className="error small">{bidError}</span>}
+              </>
+            )}
+            {hasBid && (status === 'Auction' || status === 'Awarding') && (
+              <span className="tag">
+                your bid: {reveal && myBid !== undefined ? `${formatUnits6(myBid)} cUSDC` : 'sealed'}
+              </span>
+            )}
+            {status === 'Auction' && !biddingOpen && (
+              <button className="btn btn-dark btn-sm" onClick={() => call('Close bidding', 'closeAuction', [id])}>
+                Close bidding
+              </button>
+            )}
+            {status === 'Awarding' && (
+              <button className="btn btn-dark btn-sm" onClick={settleAuction}>
+                Reveal winner & settle
+              </button>
+            )}
+            {auction?.settled && hasBid && (
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => call('Withdraw losing bid', 'withdrawBid', [id])}
+              >
+                Withdraw bid
+              </button>
+            )}
+            {status === 'Open' && approved && !isWriter && !expired && (
+              <button
+                className="btn btn-dark btn-sm"
+                disabled={premium === undefined}
+                title={premium === undefined ? 'Decrypt the terms first' : undefined}
+                onClick={() => payAndCall('Buy: pay premium in one transaction', premium, ACTION_BUY)}
+              >
+                Buy · {premium === undefined ? 'decrypt first' : `${formatUnits6(premium)} cUSDC`}
+              </button>
+            )}
+            {status === 'Pending' && (
+              <button className="btn btn-dark btn-sm" onClick={confirm}>
+                Confirm purchase
+              </button>
+            )}
+            {status === 'Active' && isHolder && exercised === true && <span className="tag tag-green">exercised</span>}
+            {status === 'Active' && isHolder && !expired && exercised !== true && (
+              <>
+                <button
+                  className="btn btn-dark btn-sm"
+                  disabled={exerciseCost === undefined || !deskApproved}
+                  title={
+                    exerciseCost === undefined
+                      ? 'Decrypt the terms first'
+                      : !deskApproved
+                        ? 'Approve the desk on both cBTC and cUSDC in the wallet panel'
+                        : undefined
+                  }
+                  onClick={() => call('Exercise: swap both legs (type stays hidden)', 'exercise', [id])}
+                >
+                  Exercise ·{' '}
+                  {exerciseCost === undefined
+                    ? 'decrypt first'
+                    : !deskApproved
+                      ? 'approve desk first'
+                      : `${isCall ? 'pay' : 'deliver'} ${formatUnits6(exerciseCost)} ${payUnit}`}
+                </button>
+                <input
+                  className="input input-sm mono"
+                  placeholder="0x… new holder"
+                  value={shareTo}
+                  onChange={(e) => setShareTo(e.target.value.trim())}
+                />
+                <button
+                  className="btn btn-outline btn-sm"
+                  disabled={!isAddress(shareTo)}
+                  onClick={() => call('Transfer position', 'transferPosition', [id, getAddress(shareTo)])}
+                >
+                  Transfer
+                </button>
+              </>
+            )}
+            {(status === 'Settled' || status === 'Cancelled') &&
+              isParty &&
+              !disclosed &&
+              (consented ? (
+                <span className="tag">disclosure agreed · waiting for counterparty</span>
+              ) : (
+                <button
+                  className="btn btn-outline btn-sm"
+                  onClick={() => call('Agree to disclose terms publicly', 'discloseTerms', [id])}
+                >
+                  Disclose terms
+                </button>
+              ))}
+            {disclosed && <span className="tag tag-green">terms public (KMS-verified)</span>}
+            {(status === 'Active' || status === 'Open') && expired && (
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => call('Settle: return collateral', 'settle', [id])}
+              >
+                Settle
+              </button>
+            )}
+          </div>
+          {status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned && (
+            <p className="muted small">
+              Two ways to sell: share terms with chosen makers, who can buy at your premium, or start a sealed-bid
+              auction first and invite makers to it, so your premium becomes a reserve they never see.
+            </p>
+          )}
+          {(status === 'Auction' || status === 'Awarding') && (
+            <p className="muted small">
+              Sealed-bid auction. Each bid is an encrypted transfer; the contract keeps the best bid, the second-best
+              bid and the leading bidder as ciphertexts, so nobody, the writer included, sees a bid. The winner pays the
+              second-highest bid, never below the writer's secret reserve. Only the winner's address is ever decrypted.
+              Losing bids are withdrawn after settlement.
+            </p>
+          )}
+          {status === 'Pending' && (
+            <p className="muted small">
+              The buyer's premium is in escrow. Confirming fetches one publicly decrypted bit (were premium and
+              collateral both funded?) with KMS signatures, which the contract verifies before activating or refunding.
+            </p>
+          )}
+          {status === 'Active' && isHolder && (
+            <p className="muted small">
+              Exercise pulls both tokens from you, one of them an encrypted zero, so a call and a put look identical
+              on-chain. If you can't pay in full, everything is refunded in the same transaction, and nobody watching
+              can tell whether it succeeded.
+            </p>
+          )}
+          {(status === 'Settled' || status === 'Cancelled') && isParty && !disclosed && (
+            <p className="muted small">
+              Optional: once both sides agree, the type, size, strike and premium become publicly decryptable, with a
+              KMS proof anyone can verify. Useful for reporting or a public track record.
+            </p>
+          )}
+          <TxStatus state={tx.state} />
+        </div>
+      )}
+    </div>
+  );
+}

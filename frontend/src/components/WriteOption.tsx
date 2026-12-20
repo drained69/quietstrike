@@ -1,0 +1,186 @@
+import { useConfidentialIsOperator, useEncrypt } from '@zama-fhe/react-sdk';
+import { useState } from 'react';
+import { type Address, type Hex, isAddress } from 'viem';
+import { useAccount } from 'wagmi';
+import { ADDR, OPTIONS_ABI } from '../lib/deployment';
+import { errorMessage, formatUnits6, parseUnits6 } from '../lib/format';
+import { useTx } from '../lib/useTx';
+import { TxStatus } from './TxStatus';
+
+const EXPIRIES = [
+  { label: '1h', secs: 3_600 },
+  { label: '1d', secs: 86_400 },
+  { label: '7d', secs: 7 * 86_400 },
+  { label: '30d', secs: 30 * 86_400 },
+];
+
+export function WriteOption() {
+  const { address } = useAccount();
+  const encrypt = useEncrypt();
+  const tx = useTx();
+
+  const [isCall, setIsCall] = useState(true);
+  const [size, setSize] = useState('0.1');
+  const [strike, setStrike] = useState('110000');
+  const [premium, setPremium] = useState('150');
+  const [expiry, setExpiry] = useState(EXPIRIES[2].secs);
+  const [taker, setTaker] = useState('');
+  const [formError, setFormError] = useState('');
+
+  // Both legs are always escrowed (one is an encrypted zero), so the desk needs operator access on both tokens.
+  const baseOp = useConfidentialIsOperator({ address: ADDR.cBTC, spender: ADDR.options, holder: address });
+  const quoteOp = useConfidentialIsOperator({ address: ADDR.cUSDC, spender: ADDR.options, holder: address });
+  const needsApproval = baseOp.data === false || quoteOp.data === false;
+
+  let notional: bigint | undefined;
+  try {
+    notional = (parseUnits6(size) * parseUnits6(strike)) / 1_000_000n;
+  } catch {
+    notional = undefined;
+  }
+
+  const submit = async () => {
+    setFormError('');
+    let s: bigint, k: bigint, p: bigint;
+    try {
+      s = parseUnits6(size);
+      k = parseUnits6(strike);
+      p = parseUnits6(premium);
+    } catch (e) {
+      return setFormError(errorMessage(e));
+    }
+    if (taker && !isAddress(taker)) return setFormError('Counterparty must be an address, or empty for RFQ');
+
+    try {
+      // 1. Encrypt all four terms in the browser, bound to this contract and this wallet, with one proof.
+      //    Call vs put is an encrypted bool too: the chain never learns which one this is.
+      const enc = await tx.run('Encrypting type, size, strike, premium (FHE)', () =>
+        encrypt.mutateAsync({
+          values: [
+            { value: isCall, type: 'ebool' },
+            { value: s, type: 'euint64' },
+            { value: k, type: 'euint64' },
+            { value: p, type: 'euint64' },
+          ],
+          contractAddress: ADDR.options,
+          userAddress: address as Address,
+        }),
+      );
+      // 2. Submit ciphertext handles + proof. The contract escrows both legs; one of them is zero.
+      const expiryTs = BigInt(Math.floor(Date.now() / 1000) + expiry);
+      await tx.send('Write option and escrow collateral (both legs)', {
+        address: ADDR.options,
+        abi: OPTIONS_ABI,
+        functionName: 'writeOption',
+        args: [
+          expiryTs,
+          (taker || '0x0000000000000000000000000000000000000000') as Address,
+          enc.encryptedValues[0] as Hex,
+          enc.encryptedValues[1] as Hex,
+          enc.encryptedValues[2] as Hex,
+          enc.encryptedValues[3] as Hex,
+          enc.inputProof as Hex,
+        ],
+      });
+    } catch {
+      /* shown by TxStatus */
+    }
+  };
+
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h3 className="mono-title">Write an option</h3>
+        <div className="seg">
+          <button className={isCall ? 'on' : ''} onClick={() => setIsCall(true)}>
+            Covered call
+          </button>
+          <button className={!isCall ? 'on' : ''} onClick={() => setIsCall(false)}>
+            Cash-secured put
+          </button>
+        </div>
+      </div>
+      <p className="muted small">
+        {isCall
+          ? 'You lock cBTC. The holder may buy it at the strike, paying cUSDC.'
+          : 'You lock cUSDC at the strike. The holder may sell you cBTC for it.'}{' '}
+        Type, size, strike and premium are encrypted before they leave this page: the chain cannot tell a call from a
+        put.
+      </p>
+
+      <div className="form-grid">
+        <label>
+          <span>Size</span>
+          <div className="input-wrap">
+            <input className="input" value={size} onChange={(e) => setSize(e.target.value)} inputMode="decimal" />
+            <em>cBTC</em>
+          </div>
+        </label>
+        <label>
+          <span>Strike</span>
+          <div className="input-wrap">
+            <input className="input" value={strike} onChange={(e) => setStrike(e.target.value)} inputMode="decimal" />
+            <em>cUSDC / BTC</em>
+          </div>
+        </label>
+        <label>
+          <span>{taker ? 'Premium' : 'Premium · or auction reserve'}</span>
+          <div className="input-wrap">
+            <input className="input" value={premium} onChange={(e) => setPremium(e.target.value)} inputMode="decimal" />
+            <em>cUSDC</em>
+          </div>
+        </label>
+        <label>
+          <span>Expires in</span>
+          <div className="seg seg-full">
+            {EXPIRIES.map((x) => (
+              <button key={x.label} className={expiry === x.secs ? 'on' : ''} onClick={() => setExpiry(x.secs)}>
+                {x.label}
+              </button>
+            ))}
+          </div>
+        </label>
+        <label className="span-2">
+          <span>Counterparty (optional)</span>
+          <input
+            className="input mono"
+            placeholder="0x… or leave empty for RFQ / sealed-bid auction"
+            value={taker}
+            onChange={(e) => setTaker(e.target.value.trim())}
+          />
+        </label>
+      </div>
+
+      <div className="summary">
+        <div>
+          <span>You escrow</span>
+          <strong>{isCall ? `${size || 0} cBTC` : `${formatUnits6(notional)} cUSDC`}</strong>
+        </div>
+        <div>
+          <span>Exercise pays you</span>
+          <strong>{isCall ? `${formatUnits6(notional)} cUSDC` : `${size || 0} cBTC`}</strong>
+        </div>
+        <div>
+          <span>Visible on-chain</span>
+          <strong>Not even the type</strong>
+        </div>
+      </div>
+
+      {formError && <p className="error small">{formError}</p>}
+      {needsApproval && (
+        <p className="muted small">
+          Approve the desk on both cBTC and cUSDC in the wallet panel first. Every option escrows both tokens, one leg
+          being an encrypted zero, so a call and a put look identical.
+        </p>
+      )}
+      <button
+        className="btn btn-dark btn-block"
+        onClick={submit}
+        disabled={tx.state.status === 'pending' || needsApproval}
+      >
+        Encrypt & write option
+      </button>
+      <TxStatus state={tx.state} />
+    </div>
+  );
+}
