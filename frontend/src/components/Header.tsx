@@ -20,6 +20,13 @@ export function ConnectButton({ size }: { size?: 'lg' }) {
 
   if (!isConnected) {
     const injected = connectors[0];
+    if (typeof window !== 'undefined' && !(window as { ethereum?: unknown }).ethereum) {
+      return (
+        <a className={cls} href="https://metamask.io/download/" target="_blank" rel="noreferrer">
+          Install MetaMask
+        </a>
+      );
+    }
     return (
       <button className={cls} disabled={isPending || !injected} onClick={() => connect({ connector: injected })}>
         {isPending ? 'Connecting…' : 'Connect wallet'}

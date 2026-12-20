@@ -1,6 +1,6 @@
 {
   "chainId": 97,
-  "deployed": false,
+  "deployed": true,
   "officialQuote": true,
   "faucet": {
     "mBTC": "faucet",
@@ -8,10 +8,10 @@
   },
   "registry": "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43",
   "addresses": {
-    "options": "0x0000000000000000000000000000000000000000",
-    "mBTC": "0x0000000000000000000000000000000000000000",
+    "options": "0x0C19a3f5441B519803C34f4fc703c7ce3b2b62de",
+    "mBTC": "0x6cD2C356fb51ACAc258652E379794F654631e74C",
     "mUSDC": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
-    "cBTC": "0x0000000000000000000000000000000000000000",
+    "cBTC": "0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b",
     "cUSDC": "0xbD875FBC6048461f703691793049Da082CeF9e78"
   },
   "abis": {

@@ -8,6 +8,17 @@ refunds, so the contract never needs a price oracle.
 
 Built for the **BNB Privacy Hackathon, Zama track: Confidential Onchain Finance.**
 
+**Live demo: https://quietstrike.vercel.app** (MetaMask on BSC testnet; the app walks a new wallet through gas, test
+tokens, approval and the decryption permit).
+
+| Contract (BSC testnet) | Address |
+|---|---|
+| ConfidentialOptions | [`0x0C19a3f5441B519803C34f4fc703c7ce3b2b62de`](https://testnet.bscscan.com/address/0x0C19a3f5441B519803C34f4fc703c7ce3b2b62de) |
+| cBTC (ERC-7984 wrapper, observer access) | [`0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b`](https://testnet.bscscan.com/address/0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b) |
+| cUSDC (Zama's official cUSDCMock) | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
+| mBTC (faucet ERC-20) | [`0x6cD2C356fb51ACAc258652E379794F654631e74C`](https://testnet.bscscan.com/address/0x6cD2C356fb51ACAc258652E379794F654631e74C) |
+| USDCMock (Zama's, open mint) | [`0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC`](https://testnet.bscscan.com/address/0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC) |
+
 | | |
 |---|---|
 | Chain | BSC testnet (chain 97), on the Zama Protocol |

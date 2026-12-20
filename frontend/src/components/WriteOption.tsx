@@ -1,10 +1,11 @@
-import { useConfidentialIsOperator, useEncrypt } from '@zama-fhe/react-sdk';
+import { useConfidentialBalance, useConfidentialIsOperator, useEncrypt } from '@zama-fhe/react-sdk';
 import { useState } from 'react';
 import { type Address, type Hex, isAddress } from 'viem';
 import { useAccount } from 'wagmi';
 import { ADDR, OPTIONS_ABI } from '../lib/deployment';
 import { errorMessage, formatUnits6, parseUnits6 } from '../lib/format';
 import { useTx } from '../lib/useTx';
+import { usePermit } from './Desk';
 import { TxStatus } from './TxStatus';
 
 const EXPIRIES = [
@@ -32,12 +33,27 @@ export function WriteOption() {
   const quoteOp = useConfidentialIsOperator({ address: ADDR.cUSDC, spender: ADDR.options, holder: address });
   const needsApproval = baseOp.data === false || quoteOp.data === false;
 
+  // ERC-7984 moves an encrypted zero instead of reverting on a short balance, and an unfunded option can never be
+  // sold. Check the shielded balance here so the writer finds out before spending a transaction.
+  const permit = usePermit();
+  const balBase = useConfidentialBalance({ address: ADDR.cBTC, account: address }, { enabled: permit.hasPermit });
+  const balQuote = useConfidentialBalance({ address: ADDR.cUSDC, account: address }, { enabled: permit.hasPermit });
+
   let notional: bigint | undefined;
   try {
     notional = (parseUnits6(size) * parseUnits6(strike)) / 1_000_000n;
   } catch {
     notional = undefined;
   }
+
+  let escrow: bigint | undefined;
+  try {
+    escrow = isCall ? parseUnits6(size) : notional;
+  } catch {
+    escrow = undefined;
+  }
+  const available = isCall ? balBase.data : balQuote.data;
+  const short = escrow !== undefined && available !== undefined && escrow > available;
 
   const submit = async () => {
     setFormError('');
@@ -88,7 +104,7 @@ export function WriteOption() {
   };
 
   return (
-    <div className="panel">
+    <div className="panel" id="write">
       <div className="panel-head">
         <h3 className="mono-title">Write an option</h3>
         <div className="seg">
@@ -166,6 +182,19 @@ export function WriteOption() {
         </div>
       </div>
 
+      <p className="muted small mono">
+        {permit.hasPermit
+          ? available === undefined
+            ? 'checking your shielded balance…'
+            : `you have ${formatUnits6(available)} ${isCall ? 'cBTC' : 'cUSDC'} shielded`
+          : 'sign the permit to check your shielded balance'}
+      </p>
+      {short && (
+        <p className="error small">
+          Not enough shielded {isCall ? 'cBTC' : 'cUSDC'} for this escrow. Shield more in the wallet panel, or lower the
+          size{isCall ? '' : ' or strike'}. An unfunded option can never be sold.
+        </p>
+      )}
       {formError && <p className="error small">{formError}</p>}
       {needsApproval && (
         <p className="muted small">
@@ -176,7 +205,7 @@ export function WriteOption() {
       <button
         className="btn btn-dark btn-block"
         onClick={submit}
-        disabled={tx.state.status === 'pending' || needsApproval}
+        disabled={tx.state.status === 'pending' || needsApproval || short}
       >
         Encrypt & write option
       </button>

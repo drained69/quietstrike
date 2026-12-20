@@ -39,5 +39,11 @@ export function errorMessage(e: unknown): string {
     return 'This wallet has no ACL access to one of these values yet.';
   }
   if (/user rejected|denied transaction/i.test(msg)) return 'Rejected in the wallet.';
+  if (/insufficient funds|exceeds the balance of the account/i.test(msg)) {
+    return 'Not enough tBNB for gas. Get some from the BNB Chain testnet faucet.';
+  }
+  if (/fetch failed|failed to fetch|network ?error|timeout|took too long/i.test(msg)) {
+    return 'Network hiccup reaching BSC testnet or the Zama relayer. Try again in a moment.';
+  }
   return msg.length > 220 ? `${msg.slice(0, 220)}…` : msg;
 }

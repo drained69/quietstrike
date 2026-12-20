@@ -1,9 +1,11 @@
 import {
+  useConfidentialBalance,
   useConfidentialIsOperator,
   useConfidentialTransferAndCall,
   useDecryptPublicValues,
   useDecryptValues,
 } from '@zama-fhe/react-sdk';
+import { keepPreviousData } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { type Address, type Hex, encodeAbiParameters, getAddress, isAddress, zeroAddress } from 'viem';
 import { useChainNow } from '../lib/useChainTime';
@@ -137,7 +139,7 @@ export function OptionBook() {
     );
 
   return (
-    <div className="book">
+    <div className="book" id="book">
       <div className="book-head">
         <h3 className="mono-title">Option book</h3>
         <div className="seg">
@@ -161,7 +163,17 @@ export function OptionBook() {
       </div>
       {rows.length === 0 && (
         <div className="book-empty muted">
-          {n === 0 ? 'No options written yet. Write the first one above.' : 'Nothing for this wallet yet.'}
+          {n === 0 ? (
+            'No options written yet. Write the first one above.'
+          ) : (
+            <>
+              Nothing for this wallet yet. Write an option above, or send your address to a writer so they can offer you
+              one.{' '}
+              <button className="btn-link" onClick={() => setFilter('all')}>
+                Browse everything on-chain
+              </button>
+            </>
+          )}
         </div>
       )}
       {rows.map((r) => (
@@ -210,6 +222,8 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
   }));
   const clear = useDecryptValues(inputs, {
     enabled: reveal && permit.hasPermit && canSeeTerms,
+    // A new handle (a bid, a settlement) changes the query key: keep showing what is already decrypted meanwhile.
+    placeholderData: keepPreviousData,
   });
   const v = (h: Hex) => clear.data?.[h] as bigint | boolean | undefined;
 
@@ -226,12 +240,19 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
   const enc = (h: Hex, unit: string) => {
     const x = v(h) ?? pub(h);
     if ((reveal || pub(h) !== undefined) && x !== undefined) return `${formatUnits6(x as bigint)} ${unit}`;
+    if (reveal && clear.isFetching) return <span className="muted">decrypting…</span>;
     return (
       <span className="cipher" title={h}>
         {h.slice(0, 6)}…{h.slice(-4)}
       </span>
     );
   };
+
+  // With a permit signed, every row this wallet may read decrypts on its own. Rows it has no ACL for keep showing
+  // ciphertext handles, which is the point.
+  useEffect(() => {
+    if (permit.hasPermit && canSeeTerms && !reveal) setReveal(true);
+  }, [permit.hasPermit, canSeeTerms, reveal]);
 
   const doReveal = async () => {
     if (!permit.hasPermit) await permit.grant();
@@ -287,6 +308,14 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
   const premium = v(o.premium) as bigint | undefined;
   const myBid = ownBid ? (v(ownBid) as bigint | undefined) : undefined;
 
+  // ERC-7984 pays an encrypted zero rather than reverting on a short balance. Check the shielded balance first,
+  // so a buyer, bidder or holder learns what is missing instead of sending a payment that silently bounces.
+  const balQuote = useConfidentialBalance({ address: ADDR.cUSDC, account: address }, { enabled: permit.hasPermit });
+  const balBase = useConfidentialBalance({ address: ADDR.cBTC, account: address }, { enabled: permit.hasPermit });
+  const lacks = (need: bigint | undefined, have: bigint | undefined) =>
+    need !== undefined && have !== undefined && have < need;
+  const shortPremium = lacks(premium, balQuote.data);
+
   /** Sealed bid: the encrypted amount goes to the contract with confidentialTransferAndCall. A bid under the
    *  secret reserve comes straight back from the token, and nobody, the writer included, can read it. */
   const placeBid = () => {
@@ -296,6 +325,9 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
       amount = parseUnits6(bidAmount);
     } catch (e) {
       return setBidError(errorMessage(e));
+    }
+    if (lacks(amount, balQuote.data)) {
+      return setBidError(`You have ${formatUnits6(balQuote.data)} cUSDC shielded. Shield more to bid this much.`);
     }
     payAndCall('Place sealed bid (encrypted)', amount, ACTION_BID);
   };
@@ -321,6 +353,7 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
   // What the holder delivers to exercise: QUOTE for a call, BASE for a put. The other leg is an encrypted zero.
   const exerciseCost = isCall === undefined ? undefined : (v(isCall ? o.payQuote : o.payBase) as bigint | undefined);
   const payUnit = isCall ? 'cUSDC' : 'cBTC';
+  const shortExercise = lacks(exerciseCost, isCall ? balQuote.data : balBase.data);
   const typeTag =
     isCall === undefined ? (
       <span className="tag tag-cipher" title="Call or put is encrypted">
@@ -331,6 +364,28 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
     );
 
   const exercised = v(o.exercised);
+  const isPendingBuyer = same(o.pendingBuyer, address);
+  /** What this row needs from the connected wallet, shown on the collapsed row so nobody has to open each one. */
+  const nextAction =
+    status === 'Open' && approved && !isWriter && !expired
+      ? 'buy'
+      : biddingOpen && approved && !isWriter && !hasBid
+        ? 'bid'
+        : status === 'Pending' && (isWriter || isPendingBuyer)
+          ? 'confirm'
+          : status === 'Active' && isHolder && !expired && exercised !== true
+            ? 'exercise'
+            : status === 'Auction' && !biddingOpen && (isWriter || hasBid)
+              ? 'close bidding'
+              : status === 'Awarding' && (isWriter || hasBid)
+                ? 'settle'
+                : auction?.settled && hasBid
+                  ? 'withdraw bid'
+                  : (status === 'Active' || status === 'Open') && expired && isParty
+                    ? 'settle'
+                    : status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned
+                      ? 'find a buyer'
+                      : undefined;
   const roleTag = isWriter
     ? 'writer'
     : isHolder
@@ -367,6 +422,7 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
         <div>
           <span className={`stage stage-${status.toLowerCase()}`}>{status}</span>
           {roleTag && <span className="role">{roleTag}</span>}
+          {nextAction && <span className="next-action">→ {nextAction}</span>}
         </div>
         <div className="row-toggle">{open ? '−' : '+'}</div>
       </div>
@@ -519,12 +575,18 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
             {status === 'Open' && approved && !isWriter && !expired && (
               <button
                 className="btn btn-dark btn-sm"
-                disabled={premium === undefined}
+                disabled={premium === undefined || shortPremium}
                 title={premium === undefined ? 'Decrypt the terms first' : undefined}
                 onClick={() => payAndCall('Buy: pay premium in one transaction', premium, ACTION_BUY)}
               >
                 Buy · {premium === undefined ? 'decrypt first' : `${formatUnits6(premium)} cUSDC`}
               </button>
+            )}
+            {status === 'Open' && approved && !isWriter && !expired && shortPremium && (
+              <span className="error small">
+                You have {formatUnits6(balQuote.data)} cUSDC shielded. Shield at least {formatUnits6(premium)} cUSDC to
+                buy.
+              </span>
             )}
             {status === 'Pending' && (
               <button className="btn btn-dark btn-sm" onClick={confirm}>
@@ -536,13 +598,15 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
               <>
                 <button
                   className="btn btn-dark btn-sm"
-                  disabled={exerciseCost === undefined || !deskApproved}
+                  disabled={exerciseCost === undefined || !deskApproved || shortExercise}
                   title={
                     exerciseCost === undefined
                       ? 'Decrypt the terms first'
                       : !deskApproved
                         ? 'Approve the desk on both cBTC and cUSDC in the wallet panel'
-                        : undefined
+                        : shortExercise
+                          ? `Shield at least ${formatUnits6(exerciseCost)} ${payUnit} first`
+                          : undefined
                   }
                   onClick={() => call('Exercise: swap both legs (type stays hidden)', 'exercise', [id])}
                 >
@@ -551,7 +615,9 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
                     ? 'decrypt first'
                     : !deskApproved
                       ? 'approve desk first'
-                      : `${isCall ? 'pay' : 'deliver'} ${formatUnits6(exerciseCost)} ${payUnit}`}
+                      : shortExercise
+                        ? `need ${formatUnits6(exerciseCost)} ${payUnit} shielded`
+                        : `${isCall ? 'pay' : 'deliver'} ${formatUnits6(exerciseCost)} ${payUnit}`}
                 </button>
                 <input
                   className="input input-sm mono"

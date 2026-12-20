@@ -5,7 +5,6 @@ import {
   useIsConfidentialTokenValid,
   usePendingUnshield,
   useResumeUnshield,
-  useRevokePermits,
   useShield,
   useUnshield,
 } from '@zama-fhe/react-sdk';
@@ -41,7 +40,6 @@ const TOKENS = [
 
 export function Wallet() {
   const permit = usePermit();
-  const revoke = useRevokePermits();
   return (
     <div className="panel">
       <div className="panel-head">
@@ -52,8 +50,8 @@ export function Wallet() {
             <button
               className="btn btn-outline btn-sm"
               title="Wipe this browser's decryption keypair and every permit that uses it"
-              disabled={revoke.isPending}
-              onClick={() => revoke.mutate()}
+              disabled={permit.isLocking}
+              onClick={() => permit.lock()}
             >
               Lock
             </button>
