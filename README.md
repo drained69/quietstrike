@@ -8,25 +8,29 @@ refunds, so the contract never needs a price oracle.
 
 Built for the **BNB Privacy Hackathon, Zama track: Confidential Onchain Finance.**
 
-**Live demo: https://quietstrike.vercel.app** (MetaMask on BSC testnet; the app walks a new wallet through gas, test
-tokens, approval and the decryption permit).
+**Live demo: https://quietstrike.vercel.app** (MetaMask on BSC testnet). The app walks a new wallet through gas, test
+tokens, the decryption permit, shielding and approval, then offers an on-chain **demo market maker**, so a judge
+with one wallet can buy, exercise and win a sealed-bid auction alone.
 
-| Contract (BSC testnet) | Address |
-|---|---|
-| ConfidentialOptions | [`0x0C19a3f5441B519803C34f4fc703c7ce3b2b62de`](https://testnet.bscscan.com/address/0x0C19a3f5441B519803C34f4fc703c7ce3b2b62de) |
+| Contract (BSC testnet)                   | Address                                                                                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| ConfidentialOptions                      | [`0xb07186381BE80Efda7B25022f428079c9913Ce9a`](https://testnet.bscscan.com/address/0xb07186381BE80Efda7B25022f428079c9913Ce9a) |
+| DemoMaker (demo counterparty)            | [`0x23f3BDE4727cC8d6c517fC9b2370A1aB3E27acB7`](https://testnet.bscscan.com/address/0x23f3BDE4727cC8d6c517fC9b2370A1aB3E27acB7) |
 | cBTC (ERC-7984 wrapper, observer access) | [`0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b`](https://testnet.bscscan.com/address/0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b) |
-| cUSDC (Zama's official cUSDCMock) | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
-| mBTC (faucet ERC-20) | [`0x6cD2C356fb51ACAc258652E379794F654631e74C`](https://testnet.bscscan.com/address/0x6cD2C356fb51ACAc258652E379794F654631e74C) |
-| USDCMock (Zama's, open mint) | [`0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC`](https://testnet.bscscan.com/address/0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC) |
+| cUSDC (Zama's official cUSDCMock)        | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
+| mBTC (faucet ERC-20)                     | [`0x6cD2C356fb51ACAc258652E379794F654631e74C`](https://testnet.bscscan.com/address/0x6cD2C356fb51ACAc258652E379794F654631e74C) |
+| USDCMock (Zama's, open mint)             | [`0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC`](https://testnet.bscscan.com/address/0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC) |
 
-| | |
-|---|---|
-| Chain | BSC testnet (chain 97), on the Zama Protocol |
-| Contracts | `contracts/`: Hardhat 3, `@fhevm/solidity` 0.14, OpenZeppelin Confidential Contracts (ERC-7984) |
-| Frontend | `frontend/`: React + Vite, wagmi, `@zama-fhe/react-sdk` 3.9 |
-| Tests | 25 passing end-to-end tests on the FHEVM mock, including an HCU budget check, a call/put indistinguishability check and sealed-bid auctions |
-| Quote asset | Zama's official **cUSDCMock**, listed in the BSC testnet wrapper registry |
-| Zama coverage | Every Zama tool reviewed: see [docs/ZAMA_INTEGRATION.md](docs/ZAMA_INTEGRATION.md) |
+|               |                                                                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chain         | BSC testnet (chain 97), on the Zama Protocol                                                                                                 |
+| Contracts     | `contracts/`: Hardhat 3, `@fhevm/solidity` 0.14, OpenZeppelin Confidential Contracts (ERC-7984)                                              |
+| Frontend      | `frontend/`: React + Vite, wagmi, `@zama-fhe/react-sdk` 3.9                                                                                  |
+| Tests         | 38 passing end-to-end tests on the FHEVM mock: HCU budget, call/put indistinguishability, sealed-bid auctions, portfolio totals, audit fixes |
+| Security      | Internal review, no Critical/High/Medium findings, 4 Low fixed: [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md)                             |
+| Mainnet plan  | [docs/MAINNET.md](docs/MAINNET.md)                                                                                                           |
+| Quote asset   | Zama's official **cUSDCMock**, listed in the BSC testnet wrapper registry                                                                    |
+| Zama coverage | Every Zama tool reviewed: see [docs/ZAMA_INTEGRATION.md](docs/ZAMA_INTEGRATION.md)                                                           |
 
 ---
 
@@ -43,7 +47,7 @@ Quietstrike keeps the economics encrypted end to end and removes the oracle comp
 
 The holder exercises only when it pays off for them, so the market decides moneyness, not an oracle.
 
-**Even call vs put is encrypted.** The direction is an `ebool`, and every write and every exercise moves *both*
+**Even call vs put is encrypted.** The direction is an `ebool`, and every write and every exercise moves _both_
 tokens: the leg a call doesn't need is an encrypted zero, chosen with `FHE.select`. A covered call and a
 cash-secured put produce the same calls, the same events and the same token transfers, so an observer cannot
 tell whether a desk is buying protection or selling upside. The test suite checks this directly: the event
@@ -61,50 +65,59 @@ is the best strategy, and the winner's own bid is never revealed. Losers withdra
 
 ## How Zama is used, step by step
 
-| Step | Zama feature | Where |
-|---|---|---|
-| Writer encrypts size, strike and premium in the browser with **one input proof** | `useEncrypt` → `FHE.fromExternal` ×3 | `WriteOption.tsx`, `writeOption()` |
-| Range checks on encrypted terms (no reverts, so nothing leaks) | `FHE.gt`, `FHE.le`, `FHE.and` | `writeOption()` |
-| Notional computed **on ciphertexts** with a widened intermediate | `FHE.mulDiv(euint64, euint64, uint64)` | `writeOption()` |
-| Collateral, premium and exercise payments are real ERC-7984 transfers | `confidentialTransferFrom`, operators, `FHE.allowTransient` | throughout |
-| Handles ERC-7984's "insufficient balance moves 0" behaviour | compare transferred vs required with `FHE.eq`, store a `funded` ebool | `writeOption()`, `buyOption()` |
-| Per-address access to terms: writer, named taker, RFQ takers, holder | `FHE.allow`, `FHE.allowThis` (ACL) | `_allowTerms`, `shareTerms()` |
-| Purchase confirmed by **one public-decryption bit**, verified on-chain against the stored handle | `FHE.makePubliclyDecryptable` + `FHE.checkSignatures` (KMS proof) | `buyOption()`, `confirmPurchase()`, `useDecryptPublicValues` |
-| Atomic, oracle-free exercise: deliver, pay or refund, with no visible branch | `FHE.select`, `FHE.not`, `FHE.or` | `exercise()` |
-| Users read balances and terms with an EIP-712 permit through the relayer | `useGrantPermit`, `useDecryptValues`, `useConfidentialBalance` | `Wallet.tsx`, `OptionBook.tsx` |
-| Shield and unshield (two-phase unwrap with a proven public decryption) | `ERC7984ERC20Wrapper`, `useShield`, `useUnshield` | `ConfidentialWrapper.sol`, `Wallet.tsx` |
-| Chain config with no hard-coded protocol addresses | `ZamaMultiChainConfig` (BSC testnet / mainnet) | all contracts |
-| **One-transaction buy and exercise**, no operator approval: the contract is an ERC-7984 receiver and returns an encrypted `ok`, so the token refunds a wrong amount itself | `IERC7984Receiver`, `confidentialTransferAndCall`, `useConfidentialTransferAndCall` | `onConfidentialTransferReceived()`, `OptionBook.tsx` |
-| **Selective disclosure**: after expiry, writer and holder can jointly make the terms public with a KMS proof anyone can verify | `FHE.makePubliclyDecryptable` on `euint64`, `useDecryptPublicValues` | `discloseTerms()`, `OptionBook.tsx` |
-| **Delegated read access** for a risk or compliance officer, with expiry and revoke; the delegate reads the book with their own key | ACL user-decryption delegation, `useDelegateDecryption`, `useDelegationStatus`, `useRevokeDelegation`, `useDelegatedDecryptValues` | `AccessPanel.tsx` |
-| **Auditor on a token account** | `ERC7984ObserverAccess` | `ConfidentialWrapper.sol`, `AccessPanel.tsx` |
-| Settles in **Zama's registry-listed confidential USDC**; the UI verifies tokens against the registry | `ConfidentialTokenWrappersRegistry`, `useIsConfidentialTokenValid` | `ConfidentialOptionsBsc.ts`, `Wallet.tsx` |
-| Recovery of an unshield interrupted between its two transactions; one-click wipe of decryption keys | `usePendingUnshield`, `useResumeUnshield`, `useRevokePermits` | `Wallet.tsx` |
+| Step                                                                                                                                                                             | Zama feature                                                                                                                                    | Where                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Writer encrypts size, strike and premium in the browser with **one input proof**                                                                                                 | `useEncrypt` → `FHE.fromExternal` ×3                                                                                                            | `WriteOption.tsx`, `writeOption()`                                                     |
+| Range checks on encrypted terms (no reverts, so nothing leaks)                                                                                                                   | `FHE.gt`, `FHE.le`, `FHE.and`                                                                                                                   | `writeOption()`                                                                        |
+| Notional computed **on ciphertexts** with a widened intermediate                                                                                                                 | `FHE.mulDiv(euint64, euint64, uint64)`                                                                                                          | `writeOption()`                                                                        |
+| Collateral, premium and exercise payments are real ERC-7984 transfers                                                                                                            | `confidentialTransferFrom`, operators, `FHE.allowTransient`                                                                                     | throughout                                                                             |
+| Handles ERC-7984's "insufficient balance moves 0" behaviour                                                                                                                      | compare transferred vs required with `FHE.eq`, store a `funded` ebool                                                                           | `writeOption()`, `buyOption()`                                                         |
+| Per-address access to terms: writer, named taker, RFQ takers, holder                                                                                                             | `FHE.allow`, `FHE.allowThis` (ACL)                                                                                                              | `_allowTerms`, `shareTerms()`                                                          |
+| Purchase confirmed by **one public-decryption bit**, verified on-chain against the stored handle                                                                                 | `FHE.makePubliclyDecryptable` + `FHE.checkSignatures` (KMS proof)                                                                               | `buyOption()`, `confirmPurchase()`, `useDecryptPublicValues`                           |
+| Atomic, oracle-free exercise: deliver, pay or refund, with no visible branch                                                                                                     | `FHE.select`, `FHE.not`, `FHE.or`                                                                                                               | `exercise()`                                                                           |
+| Users read balances and terms with an EIP-712 permit through the relayer                                                                                                         | `useGrantPermit`, `useDecryptValues`, `useConfidentialBalance`                                                                                  | `Wallet.tsx`, `OptionBook.tsx`                                                         |
+| Shield and unshield (two-phase unwrap with a proven public decryption)                                                                                                           | `ERC7984ERC20Wrapper`, `useShield`, `useUnshield`                                                                                               | `ConfidentialWrapper.sol`, `Wallet.tsx`                                                |
+| Chain config with no hard-coded protocol addresses                                                                                                                               | `ZamaMultiChainConfig` (BSC testnet / mainnet)                                                                                                  | all contracts                                                                          |
+| **One-transaction buy and exercise**, no operator approval: the contract is an ERC-7984 receiver and returns an encrypted `ok`, so the token refunds a wrong amount itself       | `IERC7984Receiver`, `confidentialTransferAndCall`, `useConfidentialTransferAndCall`                                                             | `onConfidentialTransferReceived()`, `OptionBook.tsx`                                   |
+| **Selective disclosure**: after expiry, writer and holder can jointly make the terms public with a KMS proof anyone can verify                                                   | `FHE.makePubliclyDecryptable` on `euint64`, `useDecryptPublicValues`                                                                            | `discloseTerms()`, `OptionBook.tsx`                                                    |
+| **Delegated read access** for a risk or compliance officer, with expiry and revoke; the delegate reads the book with their own key                                               | ACL user-decryption delegation, `useDelegateDecryption`, `useDelegationStatus`, `useRevokeDelegation`, `useDelegatedDecryptValues`              | `AccessPanel.tsx`                                                                      |
+| **Auditor on a token account**                                                                                                                                                   | `ERC7984ObserverAccess`                                                                                                                         | `ConfidentialWrapper.sol`, `AccessPanel.tsx`                                           |
+| Settles in **Zama's registry-listed confidential USDC**; the UI verifies tokens against the registry                                                                             | `ConfidentialTokenWrappersRegistry`, `useIsConfidentialTokenValid`                                                                              | `ConfidentialOptionsBsc.ts`, `Wallet.tsx`                                              |
+| Recovery of an unshield interrupted between its two transactions; one-click wipe of decryption keys                                                                              | `usePendingUnshield`, `useResumeUnshield`, `useRevokePermits`                                                                                   | `Wallet.tsx`                                                                           |
 | **Sealed-bid auction**: running best, second-best and leader kept as ciphertexts; reserve hidden from bidders; only the winner's address decrypted; winner pays the second price | `FHE.max`, `FHE.ge`, `FHE.gt`, `FHE.select` on `eaddress`, `FHE.asEaddress`, `FHE.sub`, `makePubliclyDecryptable(eaddress)` + `checkSignatures` | `startAuction()`, `_placeBid()`, `closeAuction()`, `settleAuction()`, `OptionBook.tsx` |
-| Every entry point measured against the **live BSC testnet HCU caps** (20M per tx, 5M depth) | `fhevm.computeTransactionHCU`, `HCULimit` | `test/ConfidentialOptions.ts` |
+| **Public funded bit per offer**: anyone checks, with a KMS proof, that an offer's collateral moved in full before paying                                                         | `FHE.makePubliclyDecryptable(ebool)`, `useDecryptPublicValues`                                                                                  | `_write()`, `OptionBook.tsx`                                                           |
+| **Encrypted portfolio totals**: per address, collateral locked as writer and claimable as holder, updated on every transition and readable only by the owner or a delegate       | `FHE.add`, `FHE.sub`, `FHE.select`, ACL                                                                                                         | `portfolioOf()`, `Wallet.tsx`                                                          |
+| **Composable writes** from ciphertexts another contract holds                                                                                                                    | `FHE.isSenderAllowed`, `FHE.allowTransient`                                                                                                     | `writeOptionFromHandles()`, `DemoMaker.sol`                                            |
+| **Keyless demo counterparty**: writes options and runs auctions on-chain, encrypting its (public) demo terms in Solidity                                                         | `FHE.asEuint64`, `FHE.asEbool`                                                                                                                  | `DemoMaker.sol`                                                                        |
+| Every entry point measured against the **live BSC testnet HCU caps** (20M per tx, 5M depth)                                                                                      | `fhevm.computeTransactionHCU`, `HCULimit`                                                                                                       | `test/ConfidentialOptions.ts`                                                          |
 
 ### HCU cost per transaction
 
 Measured by the test suite; the caps are read from BSC testnet's `HCULimit` contract.
 
-| Entry point | HCU | Depth |
-|---|---:|---:|
-| `writeOption` (encrypted type + 3 terms, `mulDiv`, pulls both legs) | 4,996,224 | 3,274,000 |
-| `buyOption` (operator flow) | 731,032 | 369,000 |
-| `confirmPurchase` | 586,064 | 369,000 |
-| `exercise` (pulls both legs, pays both legs) | 3,874,258 | 1,018,000 |
-| Buy with `confidentialTransferAndCall` | 1,589,128 | 776,000 |
-| `cancelOffer` (returns both legs) | 1,172,128 | 369,000 |
-| Sealed bid (`confidentialTransferAndCall`) | 2,159,160 | 783,000 |
-| `closeAuction` | 225,032 | 225,000 |
-| `settleAuction` (second price, refund, pay writer) | 1,552,096 | 804,000 |
-| `withdrawBid` | 586,064 | 369,000 |
-| **Cap per transaction** | **20,000,000** | **5,000,000** |
+| Entry point                                                                 |            HCU |         Depth |
+| --------------------------------------------------------------------------- | -------------: | ------------: |
+| `writeOption` (encrypted type + 3 terms, `mulDiv`, pulls both legs, totals) |      5,320,288 |     3,274,000 |
+| `buyOption` (operator flow)                                                 |        731,032 |       369,000 |
+| `confirmPurchase`                                                           |        910,128 |       369,000 |
+| `exercise` (pulls both legs, pays both legs, totals)                        |      4,632,258 |     1,018,000 |
+| Buy with `confidentialTransferAndCall`                                      |      1,589,128 |       776,000 |
+| `cancelOffer` (returns both legs)                                           |      1,496,128 |       369,000 |
+| Sealed bid (`confidentialTransferAndCall`)                                  |      2,159,160 |       783,000 |
+| `closeAuction`                                                              |        225,032 |       225,000 |
+| `settleAuction` (second price, refund, pay writer)                          |      1,876,096 |       804,000 |
+| `withdrawBid`                                                               |        586,064 |       369,000 |
+| `settleExpired`, 5 options (the UI's batch size)                            |      9,100,640 |     1,237,000 |
+| `DemoMaker.requestOption`                                                   |      5,537,544 |     3,274,032 |
+| `DemoMaker.requestAuction`                                                  |      6,192,416 |     3,343,032 |
+| **Cap per transaction**                                                     | **20,000,000** | **5,000,000** |
+
+Gas measured on BSC testnet (at 0.1 gwei, the heaviest costs about 0.0003 tBNB): `requestOption` 2,752,462, `requestAuction` 2,739,577, `confirmPurchase` 1,189,977, `closeAuction` 223,163, `cancelOffer` 1,017,162, `writeOption` 2,342,790, `settleAuction` 1,563,848, `exercise` 2,861,271; buying or bidding with `confidentialTransferAndCall` 1.2M to 1.3M.
 
 ### Lifecycle
 
 ```
-Open ──buy†──▶ Pending ──confirmPurchase(bit, KMS proof)──▶ Active ──exercise*──▶ (expiry) ──settle──▶ Settled ──discloseTerms‡
+Open ──buy†──▶ Pending ──confirmPurchase(bit, KMS proof)──▶ Active ──exercise*──▶ (expiry) ──settle / settleExpired──▶ Settled ──discloseTerms‡
  │                 └── bit = false ─▶ refund buyer, back to Open
  ├── cancelOffer ──▶ Cancelled ──discloseTerms‡
  └── startAuction ──▶ Auction ──bid§── (bidding ends) ──closeAuction──▶ Awarding ──settleAuction(winner, KMS proof)──▶ Active
@@ -120,20 +133,25 @@ Open ──buy†──▶ Pending ──confirmPurchase(bit, KMS proof)──�
 
 ## Confidentiality design
 
-| Value | On-chain form | Who can decrypt |
-|---|---|---|
-| Call or put | `ebool`; both tokens move on every write and exercise | Writer, named taker, approved RFQ takers, holder |
-| Strike, size, premium | `euint64` | Writer, named taker, RFQ takers the writer approves, holder, and anyone they delegate to |
-| Notional / exercise cost | `euint64` computed with `FHE.mulDiv` | Writer, taker, holder |
-| Collateral still locked | two `euint64` legs (cBTC, cUSDC), one of them zero | Writer, holder |
-| Exercised? | `ebool`, updated with `FHE.select` | Writer, holder |
-| Every token amount moved | ERC-7984 confidential transfers | Sender, receiver, and an observer the account names (cBTC) |
-| Terms after expiry | publicly decryptable only if writer and holder both agree | Everyone, with a KMS proof |
-| Purchase funded? | **one bit**, publicly decrypted and verified with KMS signatures | Everyone |
-| Addresses, token pair, expiry, lifecycle stage | plaintext | Everyone |
+| Value                                          | On-chain form                                                    | Who can decrypt                                                                          |
+| ---------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Call or put                                    | `ebool`; both tokens move on every write and exercise            | Writer, named taker, approved RFQ takers, holder                                         |
+| Strike, size, premium                          | `euint64`                                                        | Writer, named taker, RFQ takers the writer approves, holder, and anyone they delegate to |
+| Notional / exercise cost                       | `euint64` computed with `FHE.mulDiv`                             | Writer, taker, holder                                                                    |
+| Collateral still locked                        | two `euint64` legs (cBTC, cUSDC), one of them zero               | Writer, holder                                                                           |
+| Exercised?                                     | `ebool`, updated with `FHE.select`                               | Writer, holder                                                                           |
+| Every token amount moved                       | ERC-7984 confidential transfers                                  | Sender, receiver, and an observer the account names (cBTC)                               |
+| Terms after expiry                             | publicly decryptable only if writer and holder both agree        | Everyone, with a KMS proof                                                               |
+| Offer funded?                                  | **one bit** per offer, publicly decryptable                      | Everyone                                                                                 |
+| Purchase funded?                               | **one bit**, publicly decrypted and verified with KMS signatures | Everyone                                                                                 |
+| Your portfolio totals                          | `euint64` running sums per token                                 | You, and anyone you delegate to                                                          |
+| Addresses, token pair, expiry, lifecycle stage | plaintext                                                        | Everyone                                                                                 |
 
 What we deliberately reveal and why:
 
+- **The funded bit.** Whether a writer's collateral moved in full. Without it, buyers would pay into escrow for
+  offers that can never activate. It reveals nothing about the terms beyond "in range", and nothing about call
+  vs put.
 - **The purchase bit.** A plaintext state machine needs to know whether a sale happened. Without it, an unfunded
   buyer could lock a writer's collateral until expiry. Revealing "premium and collateral both moved" says nothing
   about the amounts.
@@ -147,11 +165,15 @@ pair. For high-sensitivity desks, use fresh addresses per position (`transferPos
 
 ## Security notes
 
+Full internal review, method and findings: [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+
 - Every token pull uses `confidentialTransferFrom(msg.sender, …)`, so the contract only ever pulls from the caller.
 - Amounts are credited from what the transfer **returned**, never what was requested.
 - `confirmPurchase` checks the KMS proof against the **stored** handle and moves state, so a forged result or a
   replayed proof reverts (both covered by tests).
 - `nonReentrant` on every function that moves tokens. Pair tokens are immutable.
+- An auction can only start while nobody but the writer can read the premium, so its reserve stays secret, and
+  invited bidders can bid but not buy.
 - Size and strike are bounded (`MAX_SIZE`, `MAX_STRIKE`) so `size × strike / unit` fits in `uint64`. Out-of-range
   or zero-notional terms leave the offer unfundable rather than reverting, because a revert would leak information.
 
@@ -170,7 +192,8 @@ npm test
 ```
 
 The tests cover covered calls, puts, silent-zero transfers (underfunded writer, buyer and exerciser), double
-exercise, RFQ access control, forged and replayed proofs, position transfer, cancel and settle, and the
+exercise, RFQ access control, forged and replayed proofs, position transfer, cancel and settle, batch settlement,
+sealed-bid auctions, the public funded bit, portfolio totals, the demo maker, every audit fix, and the
 shield/unshield round trip.
 
 ### Deploy to BSC testnet
@@ -220,6 +243,15 @@ Run `npm run export:bsc` to point the frontend back at BSC testnet. Every flow i
 exercised this way in the browser: faucet, shield, write, buy, confirm, exercise, delegate, observer, unshield,
 settle and disclose.
 
+### Demo walkthrough (one wallet)
+
+1. Connect, then follow "Get set up": get gas, get test tokens, sign the permit, shield, approve the desk.
+2. In "You're set", click **Get a demo call**. The on-chain demo maker writes you a 0.01 cBTC call; the book shows it
+   as "funded in full ✓" with "→ buy".
+3. Buy → Confirm purchase → Exercise. Watch "Claimable as holder" in Positions go up, then back to zero.
+4. Click **Join a demo auction**, place a sealed bid, and after the 5-minute window: Close bidding → Reveal winner
+   & settle. As the only bidder you pay the 2 cUSDC reserve, not your bid.
+
 ### Demo walkthrough (two wallets)
 
 1. **Writer:** Faucet mBTC → Shield 1 → Approve desk on cBTC and cUSDC → Sign decryption permit.
@@ -241,25 +273,28 @@ settle and disclose.
 
 ## Path to mainnet
 
-- `ConfidentialOptions` takes any ERC-7984 pair, so on mainnet it can point at production confidential wrappers
-  (for example Zama's cUSDT) instead of the faucet mocks.
-- `ZamaMultiChainConfig` already resolves BSC mainnet (chain 56).
-- Next steps: an option factory per pair, partial exercise, and an external audit.
+See [docs/MAINNET.md](docs/MAINNET.md): production confidential wrappers in place of the demo tokens, an independent
+audit, a settlement keeper, and composable writes for vaults through `writeOptionFromHandles`.
 
 ## Repository layout
 
 ```
 contracts/
-  contracts/ConfidentialOptions.sol      core protocol
-  contracts/mocks/ConfidentialWrapper.sol ERC-7984 wrapper (shield / unshield)
-  contracts/mocks/FaucetToken.sol        testnet ERC-20 with a faucet
-  test/ConfidentialOptions.ts            12 end-to-end tests
-  ignition/modules/ConfidentialOptions.ts deployment
-  scripts/export-frontend.mjs            addresses + ABIs → frontend
+  contracts/ConfidentialOptions.sol       core protocol
+  contracts/DemoMaker.sol                 keyless demo counterparty (testnet only)
+  contracts/mocks/ConfidentialWrapper.sol ERC-7984 wrapper (shield / unshield, observer)
+  contracts/mocks/FaucetToken.sol         testnet ERC-20 with a faucet
+  test/ConfidentialOptions.ts             38 end-to-end tests
+  ignition/modules/                       local and BSC testnet deployments
+  scripts/export-frontend.mjs             addresses + ABIs → frontend
 frontend/
-  src/components/WriteOption.tsx         encrypt terms → writeOption
-  src/components/OptionBook.tsx          decrypt terms, buy, public-decrypt confirm, exercise
-  src/components/Wallet.tsx              confidential balances, shield, unshield, operators
+  src/components/Onboarding.tsx           guided setup and demo actions
+  src/components/WriteOption.tsx          encrypt terms → writeOption
+  src/components/OptionBook.tsx           decrypt, buy, bid, confirm, exercise, settle
+  src/components/Wallet.tsx               confidential balances, shield, unshield, portfolio totals
+  src/components/AccessPanel.tsx          delegated decryption and observers
+docs/
+  SECURITY_AUDIT.md  MAINNET.md  DEPLOY_BSC.md  ZAMA_INTEGRATION.md
 ```
 
 License: BSD-3-Clause-Clear.

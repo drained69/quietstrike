@@ -3,7 +3,7 @@ import { useGrantPermit, useHasPermit, useRevokePermits } from '@zama-fhe/react-
 import { type ReactNode, createContext, useContext } from 'react';
 import { useAccount } from 'wagmi';
 import { APP_CHAIN } from '../lib/config';
-import { DECRYPT_CONTRACTS, IS_DEPLOYED } from '../lib/deployment';
+import { DECRYPT_CONTRACTS, IS_DEPLOYED, HAS_DEMO } from '../lib/deployment';
 import { AccessPanel } from './AccessPanel';
 import { ConnectButton } from './Header';
 import { Onboarding } from './Onboarding';
@@ -69,6 +69,12 @@ export function Desk() {
             <li>Shield tokens into confidential balances and approve the desk</li>
             <li>Write a call or put, or buy one offered to you. Terms stay encrypted end to end</li>
           </ol>
+          {HAS_DEMO && (
+            <p className="small solo-note">
+              One wallet is enough: an on-chain demo market maker writes options for you to buy, and runs sealed-bid
+              auctions you can win. About 3 minutes, start to finish.
+            </p>
+          )}
         </div>
       ) : chainId !== APP_CHAIN.id ? (
         <div className="empty-state">

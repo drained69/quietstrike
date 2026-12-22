@@ -15,8 +15,20 @@ import { errorMessage, formatExpiry, formatUnits6, parseUnits6, shortAddr } from
 import { useTx } from '../lib/useTx';
 import { usePermit } from './Desk';
 import { TxStatus } from './TxStatus';
+import { Term } from './Term';
+import { type Role, dealSentence, lifecycleStep, nowLine } from '../lib/explain';
 
 const STATUS = ['None', 'Open', 'Pending', 'Active', 'Settled', 'Cancelled', 'Auction', 'Awarding'] as const;
+/** Stage names shown to people. The contract's names stay in the tooltip and CSS classes. */
+const STAGE_LABEL: Record<string, string> = {
+  Open: 'Offered',
+  Pending: 'Confirming',
+  Active: 'Live',
+  Settled: 'Closed',
+  Cancelled: 'Cancelled',
+  Auction: 'Auction',
+  Awarding: 'Revealing',
+};
 
 /** Bidding windows offered when the writer starts a sealed-bid auction. */
 const WINDOWS = [
@@ -56,6 +68,8 @@ type Row = {
   auction: AuctionView | undefined;
   hasBid: boolean;
   bidHandle: Hex | undefined;
+  invited: boolean;
+  premiumViewers: bigint;
 };
 
 const callData = (action: number, id: bigint) =>
@@ -67,11 +81,17 @@ const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toL
 const asBool = (x: unknown): boolean | undefined =>
   x === undefined ? undefined : x === true || x === 1n || x === 1 || x === 'true';
 
-const READS = 7; // contract reads per option
+const READS = 9; // contract reads per option
+
+/** Options settled per transaction. Five measure 9.1M HCU and 8.4M gas, safely under BSC testnet's caps of 20M HCU and
+ *  16.7M gas (contracts/test: "fits a full UI batch"). Larger batches would revert, so the button settles in chunks. */
+const SETTLE_BATCH = 5;
 
 export function OptionBook() {
   const { address } = useAccount();
   const [filter, setFilter] = useState<'mine' | 'all'>('mine');
+  const now = useChainNow();
+  const settleTx = useTx();
 
   const count = useReadContract({
     address: ADDR.options,
@@ -110,6 +130,8 @@ export function OptionBook() {
       { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'getAuction', args: [id] },
       { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'hasBid', args: [id, address] },
       { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'bidOf', args: [id, address] },
+      { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'isInvitedBidder', args: [id, address] },
+      { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'premiumViewers', args: [id] },
     ]),
     query: { enabled: n > 0 && !!address, refetchInterval: 12_000 },
   });
@@ -126,6 +148,8 @@ export function OptionBook() {
         auction: at(4) as AuctionView | undefined,
         hasBid: (at(5) as boolean | undefined) ?? false,
         bidHandle: at(6) as Hex | undefined,
+        invited: (at(7) as boolean | undefined) ?? false,
+        premiumViewers: (at(8) as bigint | undefined) ?? 0n,
       };
     })
     .filter((r): r is Row => !!r.o)
@@ -135,13 +159,44 @@ export function OptionBook() {
         same(r.o.writer, address) ||
         same(r.o.holder, address) ||
         same(r.o.pendingBuyer, address) ||
-        r.approved,
+        r.approved ||
+        r.invited,
     );
+
+  // Expired options whose collateral is still in escrow, across the whole book. Anyone may settle them.
+  const settleable = ids.filter((_, i) => {
+    const o = reads.data?.[i * READS]?.result as OptionView | undefined;
+    return !!o && (STATUS[o.status] === 'Active' || STATUS[o.status] === 'Open') && now >= Number(o.expiry);
+  });
+  const settleNow = settleable.slice(-SETTLE_BATCH); // oldest first
+  const settleLabel =
+    settleable.length > SETTLE_BATCH
+      ? `Settle ${settleNow.length} of ${settleable.length} expired`
+      : `Settle ${settleable.length} expired`;
 
   return (
     <div className="book" id="book">
       <div className="book-head">
         <h3 className="mono-title">Option book</h3>
+        {settleable.length > 0 && (
+          <button
+            className="btn btn-outline btn-sm"
+            title={`Return expired collateral to its writers, up to ${SETTLE_BATCH} options per transaction. Anyone may do this.`}
+            disabled={settleTx.state.status === 'pending'}
+            onClick={() =>
+              settleTx
+                .send(settleLabel, {
+                  address: ADDR.options,
+                  abi: OPTIONS_ABI,
+                  functionName: 'settleExpired',
+                  args: [settleNow],
+                })
+                .catch(() => {})
+            }
+          >
+            {settleLabel}
+          </button>
+        )}
         <div className="seg">
           <button className={filter === 'mine' ? 'on' : ''} onClick={() => setFilter('mine')}>
             Mine & offered to me
@@ -153,12 +208,28 @@ export function OptionBook() {
       </div>
       <div className="book-cols mono small muted">
         <div>#</div>
-        <div>Type</div>
-        <div>Size</div>
-        <div>Strike</div>
-        <div>Premium</div>
-        <div>Expiry</div>
-        <div>Stage</div>
+        <div>
+          <Term k="option">Type</Term>
+        </div>
+        <div>
+          <Term k="size">Size</Term>
+        </div>
+        <div>
+          <Term k="strike">Strike</Term>
+        </div>
+        <div>
+          <Term k="premium">Premium</Term>
+        </div>
+        <div>
+          <Term k="expiry" end>
+            Expiry
+          </Term>
+        </div>
+        <div>
+          <Term k="stage" end>
+            Stage
+          </Term>
+        </div>
         <div />
       </div>
       {rows.length === 0 && (
@@ -179,11 +250,23 @@ export function OptionBook() {
       {rows.map((r) => (
         <OptionRow key={r.id.toString()} {...r} />
       ))}
+      <TxStatus state={settleTx.state} />
     </div>
   );
 }
 
-function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bidHandle }: Row) {
+function OptionRow({
+  id,
+  o,
+  approved,
+  disclosed,
+  consented,
+  auction,
+  hasBid,
+  bidHandle,
+  invited,
+  premiumViewers,
+}: Row) {
   const { address } = useAccount();
   const permit = usePermit();
   const tx = useTx();
@@ -203,7 +286,8 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
   const isWriter = same(o.writer, address);
   const isHolder = same(o.holder, address);
   const isParty = isWriter || isHolder;
-  const canSeeTerms = isParty || approved;
+  // Invited bidders read the contract terms but not the premium (the auction's secret reserve).
+  const canSeeTerms = isParty || approved || invited;
   const now = useChainNow();
   const expired = now >= Number(o.expiry);
   const status = STATUS[o.status] ?? 'None';
@@ -212,7 +296,7 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
   const auctioned = !!auction && auction.biddingEnd > 0n;
   const biddingOpen = status === 'Auction' && auction !== undefined && now < Number(auction.biddingEnd);
   const ownBid = hasBid && bidHandle && !/^0x0+$/.test(bidHandle) ? bidHandle : undefined;
-  const seesPremium = isParty || !auctioned;
+  const seesPremium = isParty || approved;
 
   const termHandles = [o.isCall, o.size, o.strike, ...(seesPremium ? [o.premium] : []), o.payBase, o.payQuote];
   const partyHandles = isParty ? [o.collateralBase, o.collateralQuote, o.exercised] : [];
@@ -234,6 +318,17 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
     }
   }, [disclosed]); // eslint-disable-line react-hooks/exhaustive-deps
   const pub = (h: Hex) => disclosedTerms.data?.clearValues[h] as bigint | undefined;
+
+  // Whether the writer's collateral moved in full is public for every offer, so buyers skip unfunded ones.
+  const fundedCheck = useDecryptPublicValues();
+  const sellable = (status === 'Open' || status === 'Auction' || status === 'Awarding') && !expired;
+  useEffect(() => {
+    if (sellable && !fundedCheck.data && !fundedCheck.isPending && !fundedCheck.isError) {
+      fundedCheck.mutate([o.funded]);
+    }
+  }, [sellable]); // eslint-disable-line react-hooks/exhaustive-deps
+  const funded = asBool(fundedCheck.data?.clearValues[o.funded]);
+  const retryFunded = () => fundedCheck.mutate([o.funded]);
   /** Call vs put, once this wallet decrypted it or both parties disclosed it. */
   const isCall = asBool(reveal ? v(o.isCall) : undefined) ?? asBool(disclosedTerms.data?.clearValues[o.isCall]);
 
@@ -313,7 +408,7 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
   const balQuote = useConfidentialBalance({ address: ADDR.cUSDC, account: address }, { enabled: permit.hasPermit });
   const balBase = useConfidentialBalance({ address: ADDR.cBTC, account: address }, { enabled: permit.hasPermit });
   const lacks = (need: bigint | undefined, have: bigint | undefined) =>
-    need !== undefined && have !== undefined && have < need;
+    permit.hasPermit && need !== undefined && have !== undefined && have < need;
   const shortPremium = lacks(premium, balQuote.data);
 
   /** Sealed bid: the encrypted amount goes to the contract with confidentialTransferAndCall. A bid under the
@@ -367,25 +462,27 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
   const isPendingBuyer = same(o.pendingBuyer, address);
   /** What this row needs from the connected wallet, shown on the collapsed row so nobody has to open each one. */
   const nextAction =
-    status === 'Open' && approved && !isWriter && !expired
-      ? 'buy'
-      : biddingOpen && approved && !isWriter && !hasBid
-        ? 'bid'
-        : status === 'Pending' && (isWriter || isPendingBuyer)
-          ? 'confirm'
-          : status === 'Active' && isHolder && !expired && exercised !== true
-            ? 'exercise'
-            : status === 'Auction' && !biddingOpen && (isWriter || hasBid)
-              ? 'close bidding'
-              : status === 'Awarding' && (isWriter || hasBid)
-                ? 'settle'
-                : auction?.settled && hasBid
-                  ? 'withdraw bid'
-                  : (status === 'Active' || status === 'Open') && expired && isParty
-                    ? 'settle'
-                    : status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned
-                      ? 'find a buyer'
-                      : undefined;
+    status === 'Open' && isWriter && !expired && funded === false
+      ? 'cancel'
+      : status === 'Open' && approved && !isWriter && !expired && funded !== false
+        ? 'buy'
+        : biddingOpen && invited && !isWriter && !hasBid && funded !== false
+          ? 'bid'
+          : status === 'Pending' && (isWriter || isPendingBuyer)
+            ? 'confirm'
+            : status === 'Active' && isHolder && !expired && exercised !== true
+              ? 'exercise'
+              : status === 'Auction' && !biddingOpen && (isWriter || hasBid)
+                ? 'close bidding'
+                : status === 'Awarding' && (isWriter || hasBid)
+                  ? 'settle'
+                  : auction?.settled && hasBid
+                    ? 'withdraw bid'
+                    : (status === 'Active' || status === 'Open') && expired && isParty
+                      ? 'settle'
+                      : status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned && funded
+                        ? 'find a buyer'
+                        : undefined;
   const roleTag = isWriter
     ? 'writer'
     : isHolder
@@ -394,7 +491,61 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
         ? 'buyer'
         : approved
           ? 'offered to you'
-          : null;
+          : invited
+            ? 'invited to bid'
+            : null;
+
+  // Plain-language guidance: where the option is, whose move it is, and the deal from this wallet's side.
+  const role: Role = isWriter
+    ? 'writer'
+    : isHolder
+      ? 'holder'
+      : isPendingBuyer || approved
+        ? 'buyer'
+        : invited
+          ? 'bidder'
+          : 'viewer';
+  const lostAuction = !!auction?.settled && hasBid && !isHolder;
+  const now_ = nowLine({
+    status,
+    expired,
+    role,
+    funded,
+    hasTaker: o.taker !== zeroAddress,
+    taker: o.taker,
+    premiumShared: premiumViewers > 0n,
+    biddingOpen,
+    biddingEnd: auction?.biddingEnd,
+    hasBid,
+    lostAuction,
+    exercised: exercised as boolean | undefined,
+    holder: o.holder,
+    pendingBuyer: o.pendingBuyer,
+    expiry: o.expiry,
+  });
+  const sizeClear = (v(o.size) ?? pub(o.size)) as bigint | undefined;
+  const strikeClear = (v(o.strike) ?? pub(o.strike)) as bigint | undefined;
+  const premiumClear = (v(o.premium) ?? pub(o.premium)) as bigint | undefined;
+  const deal =
+    isCall !== undefined && sizeClear !== undefined && strikeClear !== undefined
+      ? dealSentence({
+          role,
+          isCall,
+          size: sizeClear,
+          strike: strikeClear,
+          premium: role === 'bidder' ? undefined : premiumClear,
+          notional: (sizeClear * strikeClear) / 1_000_000n,
+          expiry: o.expiry,
+          taken: o.holder !== zeroAddress,
+        })
+      : undefined;
+  const step = exercised === true ? 3 : lifecycleStep(status);
+  const STEPS = [
+    auctioned ? 'Auction' : 'Offered',
+    'Paid',
+    'Live',
+    exercised === true ? 'Exercised' : status === 'Cancelled' ? 'Cancelled' : 'Closed',
+  ];
 
   return (
     <div className={`book-row${open ? ' open' : ''}`}>
@@ -420,8 +571,18 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
           {expired && <span className="muted"> · expired</span>}
         </div>
         <div>
-          <span className={`stage stage-${status.toLowerCase()}`}>{status}</span>
+          <span className={`stage stage-${status.toLowerCase()}`} title={`Contract status: ${status}`}>
+            {STAGE_LABEL[status] ?? status}
+          </span>
           {roleTag && <span className="role">{roleTag}</span>}
+          {sellable && funded === false && (
+            <span
+              className="funded-tag bad"
+              title="The writer's collateral did not move in full: this offer can never activate"
+            >
+              unfunded
+            </span>
+          )}
           {nextAction && <span className="next-action">→ {nextAction}</span>}
         </div>
         <div className="row-toggle">{open ? '−' : '+'}</div>
@@ -429,6 +590,41 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
 
       {open && (
         <div className="book-detail">
+          <ol className="lifecycle" aria-label="Option lifecycle">
+            {STEPS.map((label, i) => (
+              <li key={label} className={i < step ? 'done' : i === step ? 'current' : ''}>
+                {label}
+              </li>
+            ))}
+          </ol>
+          {now_.text && (
+            <p className={`now now-${now_.who}`}>
+              <span className="now-who">
+                {now_.who === 'you'
+                  ? 'Your move'
+                  : now_.who === 'anyone'
+                    ? 'Anyone can act'
+                    : now_.who === 'waiting'
+                      ? 'Waiting'
+                      : 'Done'}
+              </span>
+              {now_.text}
+            </p>
+          )}
+          {deal ? (
+            <p className="deal">
+              <span className="deal-label">The deal</span>
+              {deal}
+            </p>
+          ) : (
+            !canSeeTerms &&
+            !disclosed && (
+              <p className="deal muted">
+                <span className="deal-label">The deal</span>
+                Encrypted. Only the writer, the buyer and wallets they chose can read these terms.
+              </p>
+            )
+          )}
           <div className="detail-meta mono small">
             <div>
               <span>writer</span> {shortAddr(o.writer)}
@@ -439,6 +635,27 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
             <div>
               <span>counterparty</span> {o.taker === zeroAddress ? 'RFQ' : shortAddr(o.taker)}
             </div>
+            {sellable && (
+              <div>
+                <span>collateral</span>{' '}
+                {funded === undefined ? (
+                  fundedCheck.isError ? (
+                    <>
+                      <span className="error">check failed</span>{' '}
+                      <button className="btn-link" onClick={retryFunded}>
+                        retry
+                      </button>
+                    </>
+                  ) : (
+                    <span className="muted">checking…</span>
+                  )
+                ) : funded ? (
+                  <span className="ok-text">funded in full ✓ (public, KMS-verified)</span>
+                ) : (
+                  <span className="error">not funded: can never activate</span>
+                )}
+              </div>
+            )}
             <div>
               <span>exercise cost</span>{' '}
               {isCall === undefined ? enc(o.payQuote, '') : enc(isCall ? o.payQuote : o.payBase, payUnit)}
@@ -494,7 +711,7 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
             )}
             {status === 'Open' && isWriter && !expired && (
               <>
-                {o.taker === zeroAddress && !auctioned && (
+                {o.taker === zeroAddress && !auctioned && premiumViewers === 0n && (
                   <>
                     <div className="seg seg-sm">
                       {WINDOWS.map((w) => (
@@ -531,7 +748,7 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
                 {biddingOpen ? `closes ${formatExpiry(auction.biddingEnd)}` : 'bidding closed'}
               </span>
             )}
-            {biddingOpen && approved && !isWriter && !hasBid && (
+            {biddingOpen && invited && !isWriter && !hasBid && funded !== false && (
               <>
                 <div className="input-wrap input-wrap-sm">
                   <input
@@ -572,7 +789,7 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
                 Withdraw bid
               </button>
             )}
-            {status === 'Open' && approved && !isWriter && !expired && (
+            {status === 'Open' && approved && !isWriter && !expired && funded !== false && (
               <button
                 className="btn btn-dark btn-sm"
                 disabled={premium === undefined || shortPremium}
@@ -657,38 +874,50 @@ function OptionRow({ id, o, approved, disclosed, consented, auction, hasBid, bid
               </button>
             )}
           </div>
-          {status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned && (
-            <p className="muted small">
-              Two ways to sell: share terms with chosen makers, who can buy at your premium, or start a sealed-bid
-              auction first and invite makers to it, so your premium becomes a reserve they never see.
-            </p>
-          )}
-          {(status === 'Auction' || status === 'Awarding') && (
-            <p className="muted small">
-              Sealed-bid auction. Each bid is an encrypted transfer; the contract keeps the best bid, the second-best
-              bid and the leading bidder as ciphertexts, so nobody, the writer included, sees a bid. The winner pays the
-              second-highest bid, never below the writer's secret reserve. Only the winner's address is ever decrypted.
-              Losing bids are withdrawn after settlement.
-            </p>
-          )}
-          {status === 'Pending' && (
-            <p className="muted small">
-              The buyer's premium is in escrow. Confirming fetches one publicly decrypted bit (were premium and
-              collateral both funded?) with KMS signatures, which the contract verifies before activating or refunding.
-            </p>
-          )}
-          {status === 'Active' && isHolder && (
-            <p className="muted small">
-              Exercise pulls both tokens from you, one of them an encrypted zero, so a call and a put look identical
-              on-chain. If you can't pay in full, everything is refunded in the same transaction, and nobody watching
-              can tell whether it succeeded.
-            </p>
-          )}
-          {(status === 'Settled' || status === 'Cancelled') && isParty && !disclosed && (
-            <p className="muted small">
-              Optional: once both sides agree, the type, size, strike and premium become publicly decryptable, with a
-              KMS proof anyone can verify. Useful for reporting or a public track record.
-            </p>
+          {(status === 'Auction' ||
+            status === 'Awarding' ||
+            status === 'Pending' ||
+            (status === 'Active' && isHolder) ||
+            ((status === 'Settled' || status === 'Cancelled') && isParty && !disclosed) ||
+            (status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned)) && (
+            <details className="why">
+              <summary>How this step works, and what stays private</summary>
+              {status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned && (
+                <p className="muted small">
+                  {premiumViewers === 0n
+                    ? 'Two ways to sell: share terms with chosen makers, who can buy at your premium, or start a sealed-bid auction first and invite makers to it, so your premium becomes a reserve they never see.'
+                    : 'You shared the premium with a maker, so this offer can no longer be auctioned: its reserve would not be secret. Share terms with more makers, or cancel.'}
+                </p>
+              )}
+              {(status === 'Auction' || status === 'Awarding') && (
+                <p className="muted small">
+                  Sealed-bid auction. Each bid is an encrypted transfer; the contract keeps the best bid, the
+                  second-best bid and the leading bidder as ciphertexts, so nobody, the writer included, sees a bid. The
+                  winner pays the second-highest bid, never below the writer's secret reserve. Only the winner's address
+                  is ever decrypted. Losing bids are withdrawn after settlement.
+                </p>
+              )}
+              {status === 'Pending' && (
+                <p className="muted small">
+                  The buyer's premium is in escrow. Confirming fetches one publicly decrypted bit (were premium and
+                  collateral both funded?) with KMS signatures, which the contract verifies before activating or
+                  refunding.
+                </p>
+              )}
+              {status === 'Active' && isHolder && (
+                <p className="muted small">
+                  Exercise pulls both tokens from you, one of them an encrypted zero, so a call and a put look identical
+                  on-chain. If you can't pay in full, everything is refunded in the same transaction, and nobody
+                  watching can tell whether it succeeded.
+                </p>
+              )}
+              {(status === 'Settled' || status === 'Cancelled') && isParty && !disclosed && (
+                <p className="muted small">
+                  Optional: once both sides agree, the type, size, strike and premium become publicly decryptable, with
+                  a KMS proof anyone can verify. Useful for reporting or a public track record.
+                </p>
+              )}
+            </details>
           )}
           <TxStatus state={tx.state} />
         </div>

@@ -22,9 +22,14 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 ///         Hiding call vs put: every option escrows BOTH tokens, one leg being an encrypted zero, and every
 ///         exercise pulls and pays out both tokens. A call and a put make the same transfers, in the same order.
 ///
-///         What is public: the writer and holder addresses, the token pair, expiry, the lifecycle stage, and
-///         one decrypted bit per purchase ("premium and collateral were both funded"). After settlement, the
-///         parties can jointly make the terms public (`discloseTerms`).
+///         What is public: the writer and holder addresses, the token pair, expiry, the lifecycle stage, one bit
+///         per offer ("the writer's collateral moved in full and the terms are in range", decryptable by anyone so
+///         buyers can skip unfunded offers) and one bit per purchase ("premium and collateral were both funded").
+///         After settlement, the parties can jointly make the terms public (`discloseTerms`).
+///
+///         Portfolio: per address, the contract keeps encrypted running totals of collateral locked as a writer and
+///         collateral claimable as a holder. Only the address (and anyone it delegates decryption to, such as a
+///         risk officer) can read them.
 ///
 ///         Sealed-bid RFQ: instead of naming a price, the writer can auction an offer. Invited market makers
 ///         send encrypted bids; the contract tracks the best bid, the second-best bid and the leading bidder
@@ -107,6 +112,18 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
     mapping(uint256 id => mapping(address bidder => euint64)) private _bidOf;
     /// @notice The bidder has an escrowed bid in this auction that they have not withdrawn.
     mapping(uint256 id => mapping(address bidder => bool)) public hasBid;
+    /// @notice Invited to bid in this offer's sealed-bid auction. Separate from `isApprovedTaker`: bidders never
+    ///         see the premium, which is the auction's secret reserve, so they must not be able to buy at it blind.
+    mapping(uint256 id => mapping(address bidder => bool)) public isInvitedBidder;
+    /// @notice Number of addresses that can read this offer's premium besides the writer. An offer can only be
+    ///         auctioned while this is zero, otherwise someone already knows the secret reserve.
+    mapping(uint256 id => uint256) public premiumViewers;
+
+    /// @dev Encrypted per-address portfolio totals, in token units.
+    mapping(address account => euint64) private _lockedBase; //  BASE locked as collateral in options I wrote
+    mapping(address account => euint64) private _lockedQuote; // QUOTE locked as collateral in options I wrote
+    mapping(address account => euint64) private _claimBase; //   BASE I receive if I exercise everything I hold
+    mapping(address account => euint64) private _claimQuote; //  QUOTE I receive if I exercise everything I hold
 
     // ------------------------------------------------------------------ events
 
@@ -119,6 +136,7 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
     event PositionTransferred(uint256 indexed id, address indexed from, address indexed to);
     event OfferCancelled(uint256 indexed id);
     event OptionSettled(uint256 indexed id);
+    event OfferFunding(uint256 indexed id, bytes32 fundedHandle);
     event AuctionStarted(uint256 indexed id, uint64 biddingEnd);
     event BidPlaced(uint256 indexed id, address indexed bidder);
     event AuctionClosed(uint256 indexed id, bytes32 winnerHandle);
@@ -151,12 +169,17 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
     error AlreadyBid();
     error NoBid();
     error AuctionNotSettled();
+    error NotAllowed();
+    error UnsupportedDecimals();
+    error TermsAlreadyShared();
 
     constructor(IERC7984 base, IERC7984 quote) {
         if (address(base) == address(0) || address(quote) == address(0) || base == quote) revert InvalidAddress();
         BASE = base;
         QUOTE = quote;
-        BASE_UNIT = uint64(10 ** base.decimals());
+        uint8 decimals = base.decimals();
+        if (decimals > 18) revert UnsupportedDecimals(); // 10 ** decimals must fit in uint64
+        BASE_UNIT = uint64(10 ** decimals);
     }
 
     // ------------------------------------------------------------------ writer
@@ -175,12 +198,47 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
         externalEuint64 encPremium,
         bytes calldata inputProof
     ) external nonReentrant returns (uint256 id) {
-        if (expiry <= block.timestamp) revert InvalidExpiry();
+        id = _write(
+            expiry,
+            taker,
+            FHE.fromExternal(encIsCall, inputProof),
+            FHE.fromExternal(encSize, inputProof),
+            FHE.fromExternal(encStrike, inputProof),
+            FHE.fromExternal(encPremium, inputProof)
+        );
+    }
 
-        ebool isCall = FHE.fromExternal(encIsCall, inputProof);
-        euint64 size = FHE.fromExternal(encSize, inputProof);
-        euint64 strike = FHE.fromExternal(encStrike, inputProof);
-        euint64 premium = FHE.fromExternal(encPremium, inputProof);
+    /// @notice Write an option from encrypted values the caller already holds, instead of a client-side input
+    ///         proof. This lets other contracts (vaults, structured products, market makers) write options from
+    ///         ciphertexts they computed. The caller must have ACL access to all four handles, e.g. through
+    ///         `FHE.allowTransient(handle, address(options))`.
+    function writeOptionFromHandles(
+        uint64 expiry,
+        address taker,
+        ebool isCall,
+        euint64 size,
+        euint64 strike,
+        euint64 premium
+    ) external nonReentrant returns (uint256 id) {
+        if (
+            !FHE.isSenderAllowed(isCall) ||
+            !FHE.isSenderAllowed(size) ||
+            !FHE.isSenderAllowed(strike) ||
+            !FHE.isSenderAllowed(premium)
+        ) revert NotAllowed();
+        id = _write(expiry, taker, isCall, size, strike, premium);
+    }
+
+    function _write(
+        uint64 expiry,
+        address taker,
+        ebool isCall,
+        euint64 size,
+        euint64 strike,
+        euint64 premium
+    ) private returns (uint256 id) {
+        if (expiry <= block.timestamp) revert InvalidExpiry();
+        if (taker == msg.sender) revert InvalidAddress();
 
         // Range check on the encrypted terms. Out-of-range terms leave the offer unfundable.
         ebool inRange = FHE.and(
@@ -229,10 +287,17 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
         _allowParty(o, msg.sender, true);
         if (taker != address(0)) {
             isApprovedTaker[id][taker] = true;
+            premiumViewers[id] = 1;
             _allowTerms(o, taker);
         }
+        // Anyone may learn whether the offer is funded, so nobody pays for an option that can never activate.
+        // It reveals nothing about the terms beyond "in range", and nothing about call vs put.
+        FHE.makePubliclyDecryptable(funded);
+        _adjust(_lockedBase, msg.sender, lockedBase, true);
+        _adjust(_lockedQuote, msg.sender, lockedQuote, true);
 
         emit OptionWritten(id, msg.sender, taker, expiry);
+        emit OfferFunding(id, ebool.unwrap(funded));
     }
 
     /// @notice RFQ: let `taker` decrypt the terms of an open offer and buy it.
@@ -241,10 +306,14 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
         if (msg.sender != o.writer) revert NotWriter();
         if (o.status != Status.Open && o.status != Status.Auction) revert InvalidStatus(Status.Open, o.status);
         if (taker == address(0) || taker == o.writer) revert InvalidAddress();
-        isApprovedTaker[id][taker] = true;
         if (o.status == Status.Auction) {
+            isInvitedBidder[id][taker] = true;
             _allowContractTerms(o, taker); // bidders see what they bid on, never the reserve
         } else {
+            if (!isApprovedTaker[id][taker]) {
+                isApprovedTaker[id][taker] = true;
+                premiumViewers[id] += 1;
+            }
             _allowTerms(o, taker);
         }
         emit TermsShared(id, taker);
@@ -296,6 +365,7 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
             o.holder = buyer;
             o.status = Status.Active;
             _allowParty(o, buyer, false);
+            _addClaim(o, buyer, true);
             _send(QUOTE, o.writer, escrow);
             emit PurchaseConfirmed(id, buyer);
         } else {
@@ -333,6 +403,14 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
         _send(QUOTE, msg.sender, FHE.select(ok, o.collateralQuote, paidQuote));
         _send(BASE, o.writer, FHE.select(ok, paidBase, zero));
         _send(QUOTE, o.writer, FHE.select(ok, paidQuote, zero));
+
+        // What left escrow, for the encrypted portfolio totals.
+        euint64 outBase = FHE.select(ok, o.collateralBase, zero);
+        euint64 outQuote = FHE.select(ok, o.collateralQuote, zero);
+        _adjust(_lockedBase, o.writer, outBase, false);
+        _adjust(_lockedQuote, o.writer, outQuote, false);
+        _adjust(_claimBase, msg.sender, outBase, false);
+        _adjust(_claimQuote, msg.sender, outQuote, false);
 
         o.collateralBase = FHE.select(ok, zero, o.collateralBase);
         o.collateralQuote = FHE.select(ok, zero, o.collateralQuote);
@@ -388,6 +466,8 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
         if (msg.sender != o.writer) revert NotWriter();
         _requireStatus(o, Status.Open);
         if (biddingEnd <= block.timestamp || biddingEnd >= o.expiry) revert InvalidExpiry();
+        // The premium becomes the secret reserve: refuse if any taker can already decrypt it.
+        if (premiumViewers[id] != 0) revert TermsAlreadyShared();
 
         Auction storage a = _auctions[id];
         if (a.biddingEnd != 0) revert InvalidStatus(Status.Open, Status.Auction); // one auction per offer
@@ -444,6 +524,7 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
             FHE.allowThis(price);
             FHE.allow(price, o.writer);
             _allowParty(o, winner, false);
+            _addClaim(o, winner, true);
 
             _send(QUOTE, o.writer, price);
             _send(QUOTE, winner, FHE.sub(bid, price));
@@ -471,7 +552,7 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
     function _placeBid(Option storage o, uint256 id, address bidder, euint64 amount) private returns (ebool ok) {
         Auction storage a = _auctions[id];
         if (block.timestamp >= a.biddingEnd) revert BiddingClosed();
-        if (!isApprovedTaker[id][bidder]) revert NotApprovedTaker();
+        if (!isInvitedBidder[id][bidder]) revert NotApprovedTaker();
         if (hasBid[id][bidder]) revert AlreadyBid();
         hasBid[id][bidder] = true;
         a.bidders += 1;
@@ -528,10 +609,12 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
         Option storage o = _options[id];
         _requireStatus(o, Status.Active);
         if (msg.sender != o.holder) revert NotHolder();
-        if (to == address(0) || to == o.writer) revert InvalidAddress();
+        if (to == address(0) || to == o.writer || to == address(this)) revert InvalidAddress();
         if (block.timestamp >= o.expiry) revert Expired();
+        _addClaim(o, msg.sender, false);
         o.holder = to;
         _allowParty(o, to, false);
+        _addClaim(o, to, true);
         emit PositionTransferred(id, msg.sender, to);
     }
 
@@ -543,6 +626,22 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
         Option storage o = _options[id];
         if (o.status != Status.Active && o.status != Status.Open) revert InvalidStatus(Status.Active, o.status);
         if (block.timestamp < o.expiry) revert NotExpired();
+        _settle(o, id);
+    }
+
+    /// @notice Settle every expired option in `ids` and skip the rest, so a keeper (or any user) can return
+    ///         collateral in bulk without one bad id reverting the batch. Returns how many were settled.
+    function settleExpired(uint256[] calldata ids) external nonReentrant returns (uint256 settled) {
+        for (uint256 i; i < ids.length; ++i) {
+            Option storage o = _options[ids[i]];
+            if ((o.status == Status.Active || o.status == Status.Open) && block.timestamp >= o.expiry) {
+                _settle(o, ids[i]);
+                ++settled;
+            }
+        }
+    }
+
+    function _settle(Option storage o, uint256 id) private {
         o.status = Status.Settled;
         _returnCollateral(o);
         emit OptionSettled(id);
@@ -606,6 +705,14 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
         return AuctionView({biddingEnd: a.biddingEnd, bidders: a.bidders, settled: a.settled, winner: a.winner});
     }
 
+    /// @notice Encrypted portfolio totals of `account`, decryptable by that account (and its delegates):
+    ///         collateral it has locked as a writer and collateral it can claim as a holder, per token.
+    function portfolioOf(
+        address account
+    ) external view returns (euint64 lockedBase, euint64 lockedQuote, euint64 claimBase, euint64 claimQuote) {
+        return (_lockedBase[account], _lockedQuote[account], _claimBase[account], _claimQuote[account]);
+    }
+
     /// @notice Handle of `bidder`'s escrowed bid, decryptable by that bidder only.
     function bidOf(uint256 id, address bidder) external view returns (euint64) {
         return _bidOf[id][bidder];
@@ -615,6 +722,9 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
 
     /// @dev Return both collateral legs to the writer (cancel, settle). Both tokens always move.
     function _returnCollateral(Option storage o) private {
+        _adjust(_lockedBase, o.writer, o.collateralBase, false);
+        _adjust(_lockedQuote, o.writer, o.collateralQuote, false);
+        if (o.holder != address(0)) _addClaim(o, o.holder, false);
         _send(BASE, o.writer, o.collateralBase);
         _send(QUOTE, o.writer, o.collateralQuote);
         o.collateralBase = _zero();
@@ -647,6 +757,21 @@ contract ConfidentialOptions is ZamaMultiChainConfig, ReentrancyGuard, IERC7984R
         // Reveal one bit: did both the writer's collateral and the buyer's premium move in full?
         FHE.makePubliclyDecryptable(ok);
         emit PurchaseRequested(id, buyer, ebool.unwrap(ok));
+    }
+
+    /// @dev Add or remove this option's remaining collateral from `who`'s claimable totals.
+    function _addClaim(Option storage o, address who, bool add) private {
+        _adjust(_claimBase, who, o.collateralBase, add);
+        _adjust(_claimQuote, who, o.collateralQuote, add);
+    }
+
+    /// @dev Update an encrypted running total. Every update pairs with an earlier opposite one of the same
+    ///      handle value, so a total never goes below zero.
+    function _adjust(mapping(address => euint64) storage totals, address who, euint64 delta, bool add) private {
+        euint64 v = add ? FHE.add(totals[who], delta) : FHE.sub(totals[who], delta);
+        totals[who] = v;
+        FHE.allowThis(v);
+        FHE.allow(v, who);
     }
 
     function _requireStatus(Option storage o, Status expected) private view {

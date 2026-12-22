@@ -14,6 +14,7 @@ import { type Address, type Hex, encodeAbiParameters, getAddress, zeroAddress, z
 const BTC = 1_000_000n; // 1 cBTC (6 decimals)
 const USD = 1_000_000n; // 1 cUSDC (6 decimals)
 const DAY = 86_400n;
+const SETTLE_BATCH = 5n; // must match SETTLE_BATCH in frontend/src/components/OptionBook.tsx
 
 enum Status {
   None,
@@ -839,6 +840,298 @@ void describe('ConfidentialOptions', async function () {
           userAddress: outsider.account.address,
         }),
       );
+    });
+  });
+
+  void describe('audit hardening', function () {
+    void it('publishes whether an offer is funded, to anyone, without revealing the terms', async function () {
+      await fund(writer, 'BTC', BTC);
+      const funded = await write({ isCall: true, size: BTC / 2n, strike: 90_000n * USD, premium: 100n * USD });
+      const unfunded = await write({ isCall: true, size: 5n * BTC, strike: 90_000n * USD, premium: 100n * USD });
+      const pub = async (id: bigint) =>
+        (
+          await fhevm.helpers.decryptPublicBoolWithSignatures({
+            ebool: (await f.options.read.getOption([id])).funded,
+          })
+        ).clearValue;
+      assert.equal(await pub(funded), true);
+      assert.equal(await pub(unfunded), false);
+      // The terms themselves stay private to the parties.
+      const opt = await f.options.read.getOption([funded]);
+      await assert.rejects(decrypt64(opt.size, outsider.account.address));
+    });
+
+    void it('refuses a writer naming themself as taker', async function () {
+      await fund(writer, 'BTC', BTC);
+      await assert.rejects(
+        write({ isCall: true, size: BTC / 10n, strike: 90_000n * USD, premium: 1n, taker: writer.account.address }),
+        /InvalidAddress/,
+      );
+    });
+
+    void it('keeps the auction reserve secret: no auction once anyone can read the premium', async function () {
+      await fund(writer, 'BTC', BTC);
+      const named = await write({ isCall: true, size: BTC / 10n, strike: 90_000n * USD, premium: 50n * USD });
+      await assert.rejects(
+        f.options.write.startAuction([named, (await now()) + DAY], { account: writer.account }),
+        /TermsAlreadyShared/,
+      );
+      const rfq = await write({
+        isCall: true,
+        size: BTC / 10n,
+        strike: 90_000n * USD,
+        premium: 50n * USD,
+        taker: zeroAddress,
+      });
+      await f.options.write.shareTerms([rfq, rfqTaker.account.address], { account: writer.account });
+      assert.equal(await f.options.read.premiumViewers([rfq]), 1n);
+      await assert.rejects(
+        f.options.write.startAuction([rfq, (await now()) + DAY], { account: writer.account }),
+        /TermsAlreadyShared/,
+      );
+    });
+
+    void it('never lets an auction bidder buy at the reserve they cannot see', async function () {
+      await fund(writer, 'BTC', BTC);
+      await fund(buyer, 'USDC', 5_000n * USD);
+      const id = await auction(1_000n * USD, [buyer]);
+      assert.equal(await f.options.read.isInvitedBidder([id, buyer.account.address]), true);
+      assert.equal(await f.options.read.isApprovedTaker([id, buyer.account.address]), false);
+      await networkHelpers.time.increase(DAY);
+      assert.equal(await award(id), zeroAddress); // no bids: back to Open
+      await assert.rejects(f.options.write.buyOption([id], { account: buyer.account }), /NotApprovedTaker/);
+      // The writer can still sell to them in the open, by sharing the full terms.
+      await f.options.write.shareTerms([id, buyer.account.address], { account: writer.account });
+      const opt = await f.options.read.getOption([id]);
+      assert.equal(await decrypt64(opt.premium, buyer.account.address), 1_000n * USD);
+    });
+
+    void it('rejects a position transfer to the contract itself', async function () {
+      await fund(writer, 'BTC', BTC);
+      await fund(buyer, 'USDC', 1_000n * USD);
+      const id = await write({ isCall: true, size: BTC / 10n, strike: 90_000n * USD, premium: 10n * USD });
+      await buyAndConfirm(id);
+      await assert.rejects(
+        f.options.write.transferPosition([id, f.options.address], { account: buyer.account }),
+        /InvalidAddress/,
+      );
+    });
+
+    void it('only writes from handles the caller is allowed to use', async function () {
+      await fund(writer, 'BTC', BTC);
+      const id = await write({ isCall: true, size: BTC / 10n, strike: 90_000n * USD, premium: 10n * USD });
+      const o = await f.options.read.getOption([id]);
+      // The outsider has no ACL on someone else's ciphertexts, so cannot reuse them.
+      await assert.rejects(
+        f.options.write.writeOptionFromHandles(
+          [(await now()) + DAY, zeroAddress, o.isCall, o.size, o.strike, o.premium],
+          { account: outsider.account },
+        ),
+        /NotAllowed/,
+      );
+      // Even the writer, who can decrypt them, cannot: ACL to read is not a transient grant to the caller here.
+      await assert.rejects(
+        f.options.write.writeOptionFromHandles(
+          [(await now()) + DAY, zeroAddress, zeroHash, zeroHash, zeroHash, zeroHash],
+          {
+            account: writer.account,
+          },
+        ),
+        /NotAllowed/,
+      );
+    });
+  });
+
+  void describe('encrypted portfolio totals', function () {
+    async function portfolio(who: Address) {
+      const [lb, lq, cb, cq] = await f.options.read.portfolioOf([who]);
+      const d = (h: Hex) => (h === zeroHash ? Promise.resolve(0n) : decrypt64(h, who));
+      return { lockedBase: await d(lb), lockedQuote: await d(lq), claimBase: await d(cb), claimQuote: await d(cq) };
+    }
+
+    void it('tracks locked and claimable collateral through every transition, readable only by the owner', async function () {
+      await fund(writer, 'BTC', 2n * BTC);
+      await fund(writer, 'USDC', 100_000n * USD);
+      await fund(buyer, 'USDC', 200_000n * USD);
+      await fund(buyer, 'BTC', BTC);
+
+      const call = await write({ isCall: true, size: BTC / 2n, strike: 100_000n * USD, premium: 10n * USD });
+      const put = await write({ isCall: false, size: BTC / 4n, strike: 80_000n * USD, premium: 10n * USD });
+      let w = await portfolio(writer.account.address);
+      assert.deepEqual(w, { lockedBase: BTC / 2n, lockedQuote: 20_000n * USD, claimBase: 0n, claimQuote: 0n });
+
+      await buyAndConfirm(call);
+      await buyAndConfirm(put);
+      let b = await portfolio(buyer.account.address);
+      assert.deepEqual(b, { lockedBase: 0n, lockedQuote: 0n, claimBase: BTC / 2n, claimQuote: 20_000n * USD });
+
+      // Totals are private to their owner.
+      const [, , cb] = await f.options.read.portfolioOf([buyer.account.address]);
+      await assert.rejects(decrypt64(cb, outsider.account.address));
+
+      // Move the put to rfqTaker: the claim moves with it.
+      await f.options.write.transferPosition([put, rfqTaker.account.address], { account: buyer.account });
+      b = await portfolio(buyer.account.address);
+      assert.equal(b.claimQuote, 0n);
+      assert.equal((await portfolio(rfqTaker.account.address)).claimQuote, 20_000n * USD);
+
+      // Exercise the call: collateral leaves escrow, both sides update.
+      await f.options.write.exercise([call], { account: buyer.account });
+      w = await portfolio(writer.account.address);
+      assert.equal(w.lockedBase, 0n);
+      assert.equal((await portfolio(buyer.account.address)).claimBase, 0n);
+
+      // A failed second exercise changes nothing.
+      await f.options.write.exercise([call], { account: buyer.account });
+      assert.equal((await portfolio(writer.account.address)).lockedBase, 0n);
+
+      // Expiry settles the unexercised put back to the writer and clears the holder's claim.
+      await networkHelpers.time.increase(8n * DAY);
+      await f.options.write.settle([put]);
+      w = await portfolio(writer.account.address);
+      assert.equal(w.lockedQuote, 0n);
+      assert.equal((await portfolio(rfqTaker.account.address)).claimQuote, 0n);
+    });
+
+    void it('credits the auction winner and clears totals on cancel', async function () {
+      await fund(writer, 'BTC', BTC);
+      await shield(buyer, 'USDC', 5_000n * USD);
+      const id = await auction(100n * USD, [buyer]);
+      await sendAndCall(buyer, 'USDC', 300n * USD, 2, id);
+      await networkHelpers.time.increase(DAY);
+      await award(id);
+      assert.equal((await portfolio(buyer.account.address)).claimBase, BTC);
+
+      assert.equal((await portfolio(writer.account.address)).lockedBase, BTC);
+
+      // An unfunded offer locks nothing (all the cBTC is in the auctioned option), and cancelling it keeps the
+      // total at the one live option's collateral.
+      const id2 = await write({
+        isCall: true,
+        size: BTC / 10n,
+        strike: 90_000n * USD,
+        premium: 1n,
+        taker: zeroAddress,
+      });
+      assert.equal((await portfolio(writer.account.address)).lockedBase, BTC);
+      await f.options.write.cancelOffer([id2], { account: writer.account });
+      assert.equal((await portfolio(writer.account.address)).lockedBase, BTC);
+    });
+  });
+
+  void describe('batch settlement', function () {
+    void it('settles every expired option in a batch and skips the rest', async function () {
+      await fund(writer, 'BTC', 2n * BTC);
+      await fund(buyer, 'USDC', 1_000n * USD);
+      const a = await write({ isCall: true, size: BTC / 4n, strike: 90_000n * USD, premium: 1n, expiresIn: DAY });
+      const b = await write({ isCall: true, size: BTC / 4n, strike: 90_000n * USD, premium: 1n, expiresIn: DAY });
+      await buyAndConfirm(b);
+      const c = await write({ isCall: true, size: BTC / 4n, strike: 90_000n * USD, premium: 1n, expiresIn: 9n * DAY });
+      const d = await write({ isCall: true, size: BTC / 4n, strike: 90_000n * USD, premium: 1n, expiresIn: DAY });
+      await f.options.write.cancelOffer([d], { account: writer.account });
+      await networkHelpers.time.increase(2n * DAY);
+
+      const ids = [a, b, c, d, 999n];
+      const { result } = await f.options.simulate.settleExpired([ids], { account: outsider.account.address });
+      assert.equal(result, 2n);
+      await f.options.write.settleExpired([ids], { account: outsider.account });
+      assert.equal((await f.options.read.getOption([a])).status, Status.Settled);
+      assert.equal((await f.options.read.getOption([b])).status, Status.Settled);
+      assert.equal((await f.options.read.getOption([c])).status, Status.Open);
+      assert.equal((await f.options.read.getOption([d])).status, Status.Cancelled);
+      assert.equal(await balance('BTC', writer.account.address), 2n * BTC - BTC / 4n); // c still locked
+    });
+
+    void it('fits a full UI batch under the BSC HCU caps (same writer, same holder, all bought)', async function () {
+      const N = Number(SETTLE_BATCH);
+      await fund(writer, 'BTC', 2n * BTC);
+      await fund(buyer, 'USDC', 1_000n * USD);
+      const ids: bigint[] = [];
+      for (let i = 0; i < N; i++) {
+        const id = await write({ isCall: true, size: BTC / 100n, strike: 90_000n * USD, premium: 1n, expiresIn: DAY });
+        await buyAndConfirm(id);
+        ids.push(id);
+      }
+      await networkHelpers.time.increase(2n * DAY);
+      const hash = await f.options.write.settleExpired([ids], { account: outsider.account });
+      const { globalHCU, maxHCUDepth } = await fhevm.computeTransactionHCU(hash);
+      const { gasUsed } = await publicClient.getTransactionReceipt({ hash });
+      console.log(
+        `      settleExpired x${String(N)}: ${String(globalHCU)} HCU, depth ${String(maxHCUDepth)}, gas ${String(gasUsed)}`,
+      );
+      assert.ok(gasUsed <= 16_777_216n, `gas ${String(gasUsed)}`); // EIP-7825 per-transaction gas cap
+      assert.ok(globalHCU <= 20_000_000, `HCU ${String(globalHCU)}`);
+      assert.ok(maxHCUDepth <= 5_000_000, `depth ${String(maxHCUDepth)}`);
+      for (const id of ids) assert.equal((await f.options.read.getOption([id])).status, Status.Settled);
+    });
+  });
+
+  void describe('demo market maker', function () {
+    async function deployDemo() {
+      return viem.deployContract('DemoMaker', [f.options.address, f.mBTC.address, f.cBTC.address]);
+    }
+
+    void it('offers a funded call to anyone, which they can buy and exercise alone', async function () {
+      const demo = await deployDemo();
+      await fund(buyer, 'USDC', 2_000n * USD);
+      await demo.write.requestOption({ account: buyer.account });
+      const id = await f.options.read.optionCount();
+      const opt = await f.options.read.getOption([id]);
+      assert.equal(getAddress(opt.writer), getAddress(demo.address));
+      assert.equal(getAddress(opt.taker), getAddress(buyer.account.address));
+      const funded = await fhevm.helpers.decryptPublicBoolWithSignatures({ ebool: opt.funded });
+      assert.equal(funded.clearValue, true);
+      assert.equal(await decrypt64(opt.premium, buyer.account.address), 5n * USD);
+      assert.equal(await decrypt64(opt.payQuote, buyer.account.address), 1_000n * USD);
+
+      assert.equal(await buyAndConfirm(id), true);
+      await f.options.write.exercise([id], { account: buyer.account });
+      assert.equal(await balance('BTC', buyer.account.address), BTC / 100n);
+      assert.equal(await balance('USDC', buyer.account.address), 2_000n * USD - 5n * USD - 1_000n * USD);
+
+      await assert.rejects(demo.write.requestOption({ account: buyer.account }), /Cooldown/);
+      await demo.write.requestAuction({ account: buyer.account }); // separate cooldown: both can be tried at once
+      await assert.rejects(demo.write.requestAuction({ account: buyer.account }), /Cooldown/);
+      await networkHelpers.time.increase(11n * 60n);
+      await demo.write.requestOption({ account: buyer.account });
+    });
+
+    void it('runs one shared sealed-bid auction that several wallets can join', async function () {
+      const demo = await deployDemo();
+      await shield(buyer, 'USDC', 100n * USD);
+      await shield(rfqTaker, 'USDC', 100n * USD);
+      await demo.write.requestAuction({ account: buyer.account });
+      const id = await demo.read.currentAuction();
+      await demo.write.requestAuction({ account: rfqTaker.account });
+      assert.equal(await demo.read.currentAuction(), id); // joined, not a new one
+      assert.equal((await f.options.read.getOption([id])).status, Status.Auction);
+
+      await sendAndCall(buyer, 'USDC', 9n * USD, 2, id);
+      await sendAndCall(rfqTaker, 'USDC', 4n * USD, 2, id);
+      await networkHelpers.time.increase(6n * 60n);
+      assert.equal(await award(id), getAddress(buyer.account.address));
+      assert.equal(await balance('USDC', buyer.account.address), 96n * USD); // pays the second price, 4
+      await f.options.write.withdrawBid([id], { account: rfqTaker.account });
+      assert.equal(await balance('USDC', rfqTaker.account.address), 100n * USD);
+
+      // Bidding is over, so the next request starts a fresh auction.
+      await networkHelpers.time.increase(11n * 60n);
+      await demo.write.requestAuction({ account: rfqTaker.account });
+      assert.notEqual(await demo.read.currentAuction(), id);
+    });
+
+    void it('stays within the HCU caps', async function () {
+      const demo = await deployDemo();
+      const h1 = await demo.write.requestOption({ account: buyer.account });
+      const h2 = await demo.write.requestAuction({ account: rfqTaker.account });
+      for (const [label, h] of [
+        ['requestOption', h1],
+        ['requestAuction', h2],
+      ] as const) {
+        const { globalHCU, maxHCUDepth } = await fhevm.computeTransactionHCU(h);
+        console.log(`    ${label.padEnd(26)} ${String(globalHCU).padStart(10)} ${String(maxHCUDepth).padStart(10)}`);
+        assert.ok(globalHCU <= 20_000_000 && maxHCUDepth <= 5_000_000);
+      }
     });
   });
 });

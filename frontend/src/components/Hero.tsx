@@ -38,8 +38,8 @@ export function Hero() {
           <span>encrypted fields per option: call/put, size, strike, premium, notional, collateral, exercised</span>
         </div>
         <div>
-          <strong>1 bit</strong>
-          <span>revealed per purchase: whether premium and collateral both moved in full</span>
+          <strong>2 bits</strong>
+          <span>ever made public per option: is the collateral funded, and did a purchase go through</span>
         </div>
       </div>
     </section>

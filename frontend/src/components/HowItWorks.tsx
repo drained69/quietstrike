@@ -3,15 +3,18 @@ import { useState } from 'react';
 const STEPS = [
   {
     title: 'Write',
-    body: 'Encrypt call or put, size, strike and premium in your browser with one input proof. The contract computes the notional with FHE.mulDiv and pulls both tokens, one an encrypted zero, so nobody sees which side you wrote.',
+    body: 'Pick a call or a put, the size, strike, premium and expiry. Your browser encrypts all of it before it leaves the page, and your collateral is locked in the contract.',
+    tech: 'One input proof for an ebool and three euint64s. FHE.mulDiv computes the notional on ciphertexts; both tokens are pulled, one as an encrypted zero, so nobody can tell which side you wrote.',
   },
   {
     title: 'Sell privately',
-    body: 'Name a counterparty or share terms with a few market makers (RFQ). Only they get ACL access to decrypt. Or run a sealed-bid auction: makers bid encrypted premiums and the best one wins at the second price, with no bid ever revealed. The buyer pays the premium; a single public-decryption bit, verified on-chain with KMS signatures, confirms both sides were funded.',
+    body: 'Offer it to one buyer, share it with a few, or run a sealed-bid auction where nobody sees any bid. The buyer pays the premium and one public yes/no confirms both sides really paid.',
+    tech: 'Access is granted per address with the ACL. Bids are kept with FHE.max / FHE.select and the winner pays the second price. The yes/no is a public decryption verified on-chain with KMS signatures.',
   },
   {
     title: 'Exercise or expire',
-    body: 'Before expiry the holder swaps in one call, moving both tokens either way. FHE.select pays the writer, delivers the collateral, or refunds everything. Observers cannot tell which. After expiry, leftover collateral returns to the writer.',
+    body: 'Before expiry the holder can do the swap at the strike in one click. If they never do, the writer gets the collateral back. Outsiders cannot even tell whether a swap happened.',
+    tech: 'FHE.select pays the writer, delivers the collateral, or refunds everything, moving both tokens every time. Anyone can settle expired options in batches.',
   },
 ];
 
@@ -24,7 +27,14 @@ export function HowItWorks() {
         {STEPS.map((s, i) => (
           <div key={s.title} className={`how-step${i === active ? ' active' : ''}`} onMouseEnter={() => setActive(i)}>
             <h3 onClick={() => setActive(i)}>{s.title}</h3>
-            {i === active && <p>{s.body}</p>}
+            {i === active && (
+              <>
+                <p>{s.body}</p>
+                <p className="how-tech">
+                  <span>Under the hood</span> {s.tech}
+                </p>
+              </>
+            )}
           </div>
         ))}
       </div>

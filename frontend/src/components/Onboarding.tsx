@@ -8,7 +8,7 @@ import { type ReactNode, useState } from 'react';
 import { type Address, formatEther, parseUnits } from 'viem';
 import { useAccount, useBalance, useReadContract } from 'wagmi';
 import { IS_LOCAL } from '../lib/config';
-import { ADDR, FAUCET_ABI, FAUCET_KIND, MINT_ABI } from '../lib/deployment';
+import { ADDR, DEMO_ABI, FAUCET_ABI, FAUCET_KIND, HAS_DEMO, MINT_ABI } from '../lib/deployment';
 import { useTx } from '../lib/useTx';
 import { usePermit } from './Desk';
 import { TxStatus } from './TxStatus';
@@ -108,6 +108,20 @@ export function Onboarding() {
     }
   };
 
+  /** Ask the on-chain demo maker for an option or an auction invite, then jump to the book. */
+  const demo = (fn: 'requestOption' | 'requestAuction') => async () => {
+    try {
+      await tx.send(fn === 'requestOption' ? 'Demo maker writes you a call' : 'Join the demo sealed-bid auction', {
+        address: ADDR.demo!,
+        abi: DEMO_ABI,
+        functionName: fn,
+      });
+      document.getElementById('book')?.scrollIntoView({ behavior: 'smooth' });
+    } catch {
+      /* shown by TxStatus */
+    }
+  };
+
   const steps: { done: boolean; title: string; body: ReactNode; action?: ReactNode }[] = [
     {
       done: hasGas,
@@ -195,6 +209,25 @@ export function Onboarding() {
             Hide
           </button>
         </div>
+        {HAS_DEMO && (
+          <div className="demo-strip">
+            <div>
+              <strong>Try it solo</strong>
+              <span className="small">
+                A demo market maker on-chain writes options for you, so you can trade without a second wallet. Demo
+                terms are public; yours never are.
+              </span>
+            </div>
+            <span className="step-actions">
+              <button className="btn btn-dark btn-sm" disabled={busy} onClick={demo('requestOption')}>
+                Get a demo call
+              </button>
+              <button className="btn btn-outline btn-sm" disabled={busy} onClick={demo('requestAuction')}>
+                Join a demo auction
+              </button>
+            </span>
+          </div>
+        )}
         <div className="paths">
           <a className="path" href="#write">
             <strong>Write an option →</strong>
@@ -204,7 +237,7 @@ export function Onboarding() {
             </span>
           </a>
           <div className="path">
-            <strong>Buy or bid</strong>
+            <strong>Trade with someone</strong>
             <span className="small">
               Options are offered to an address. Send yours to a writer; their offer then shows in the option book with
               a Buy or Bid button.
@@ -216,10 +249,11 @@ export function Onboarding() {
           <a className="path" href="#book">
             <strong>Manage positions →</strong>
             <span className="small">
-              Each row in the book flags what it needs from you: confirm, exercise, settle, or withdraw a bid.
+              Each row in the book flags what it needs from you: buy, bid, confirm, exercise, settle, or withdraw a bid.
             </span>
           </a>
         </div>
+        <TxStatus state={tx.state} />
       </div>
     );
   }

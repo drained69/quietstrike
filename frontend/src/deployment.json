@@ -8,11 +8,12 @@
   },
   "registry": "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43",
   "addresses": {
-    "options": "0x0C19a3f5441B519803C34f4fc703c7ce3b2b62de",
+    "options": "0xb07186381BE80Efda7B25022f428079c9913Ce9a",
     "mBTC": "0x6cD2C356fb51ACAc258652E379794F654631e74C",
     "mUSDC": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
     "cBTC": "0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b",
-    "cUSDC": "0xbD875FBC6048461f703691793049Da082CeF9e78"
+    "cUSDC": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "demo": "0x23f3BDE4727cC8d6c517fC9b2370A1aB3E27acB7"
   },
   "abis": {
     "options": [
@@ -95,6 +96,11 @@
       },
       {
         "inputs": [],
+        "name": "NotAllowed",
+        "type": "error"
+      },
+      {
+        "inputs": [],
         "name": "NotApprovedTaker",
         "type": "error"
       },
@@ -140,6 +146,11 @@
         "type": "error"
       },
       {
+        "inputs": [],
+        "name": "TermsAlreadyShared",
+        "type": "error"
+      },
+      {
         "inputs": [
           {
             "internalType": "uint8",
@@ -148,6 +159,11 @@
           }
         ],
         "name": "UnknownAction",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "UnsupportedDecimals",
         "type": "error"
       },
       {
@@ -304,6 +320,25 @@
           }
         ],
         "name": "OfferCancelled",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "indexed": false,
+            "internalType": "bytes32",
+            "name": "fundedHandle",
+            "type": "bytes32"
+          }
+        ],
+        "name": "OfferFunding",
         "type": "event"
       },
       {
@@ -970,6 +1005,30 @@
       {
         "inputs": [
           {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "internalType": "address",
+            "name": "bidder",
+            "type": "address"
+          }
+        ],
+        "name": "isInvitedBidder",
+        "outputs": [
+          {
+            "internalType": "bool",
+            "name": "",
+            "type": "bool"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
             "internalType": "address",
             "name": "",
             "type": "address"
@@ -1017,6 +1076,59 @@
       {
         "inputs": [
           {
+            "internalType": "address",
+            "name": "account",
+            "type": "address"
+          }
+        ],
+        "name": "portfolioOf",
+        "outputs": [
+          {
+            "internalType": "euint64",
+            "name": "lockedBase",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "lockedQuote",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "claimBase",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "claimQuote",
+            "type": "bytes32"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          }
+        ],
+        "name": "premiumViewers",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
             "internalType": "uint256",
             "name": "id",
             "type": "uint256"
@@ -1047,6 +1159,25 @@
         ],
         "name": "settleAuction",
         "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256[]",
+            "name": "ids",
+            "type": "uint256[]"
+          }
+        ],
+        "name": "settleExpired",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "settled",
+            "type": "uint256"
+          }
+        ],
         "stateMutability": "nonpayable",
         "type": "function"
       },
@@ -1156,6 +1287,50 @@
           }
         ],
         "name": "writeOption",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint64",
+            "name": "expiry",
+            "type": "uint64"
+          },
+          {
+            "internalType": "address",
+            "name": "taker",
+            "type": "address"
+          },
+          {
+            "internalType": "ebool",
+            "name": "isCall",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "size",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "strike",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "premium",
+            "type": "bytes32"
+          }
+        ],
+        "name": "writeOptionFromHandles",
         "outputs": [
           {
             "internalType": "uint256",
@@ -1560,6 +1735,308 @@
             "internalType": "bool",
             "name": "",
             "type": "bool"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      }
+    ],
+    "demo": [
+      {
+        "inputs": [
+          {
+            "internalType": "contract ConfidentialOptions",
+            "name": "options",
+            "type": "address"
+          },
+          {
+            "internalType": "contract IFaucet",
+            "name": "underlying",
+            "type": "address"
+          },
+          {
+            "internalType": "contract IWrapper",
+            "name": "wrapper",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "availableAt",
+            "type": "uint256"
+          }
+        ],
+        "name": "Cooldown",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "WrongWrapper",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "ZamaProtocolUnsupported",
+        "type": "error"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "bidder",
+            "type": "address"
+          }
+        ],
+        "name": "DemoAuctionJoined",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "taker",
+            "type": "address"
+          }
+        ],
+        "name": "DemoOptionWritten",
+        "type": "event"
+      },
+      {
+        "inputs": [],
+        "name": "BIDDING_WINDOW",
+        "outputs": [
+          {
+            "internalType": "uint64",
+            "name": "",
+            "type": "uint64"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "COOLDOWN",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "OPTIONS",
+        "outputs": [
+          {
+            "internalType": "contract ConfidentialOptions",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "OPTION_TERM",
+        "outputs": [
+          {
+            "internalType": "uint64",
+            "name": "",
+            "type": "uint64"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "PREMIUM",
+        "outputs": [
+          {
+            "internalType": "uint64",
+            "name": "",
+            "type": "uint64"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "RESERVE",
+        "outputs": [
+          {
+            "internalType": "uint64",
+            "name": "",
+            "type": "uint64"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "SIZE",
+        "outputs": [
+          {
+            "internalType": "uint64",
+            "name": "",
+            "type": "uint64"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "STRIKE",
+        "outputs": [
+          {
+            "internalType": "uint64",
+            "name": "",
+            "type": "uint64"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "UNDERLYING",
+        "outputs": [
+          {
+            "internalType": "contract IFaucet",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "WRAPPER",
+        "outputs": [
+          {
+            "internalType": "contract IWrapper",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "confidentialProtocolId",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "currentAuction",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "account",
+            "type": "address"
+          }
+        ],
+        "name": "lastAuctionRequest",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "account",
+            "type": "address"
+          }
+        ],
+        "name": "lastOptionRequest",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "requestAuction",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "requestOption",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
           }
         ],
         "stateMutability": "nonpayable",

@@ -40,10 +40,11 @@
     "prettier:write": "prettier --write \"**/*.{js,json,md,ts,yml}\"",
     "test": "hardhat test",
     "test:coverage": "hardhat test --coverage",
-    "deploy:bsc": "hardhat ignition deploy --network bscTestnet ignition/modules/ConfidentialOptionsBsc.ts",
-    "export:bsc": "node scripts/export-frontend.mjs 97",
+    "deploy:bsc": "hardhat ignition deploy --network bscTestnet --deployment-id bsc-v2 ignition/modules/QuietstrikeBscV2.ts",
+    "deploy:bsc:fresh": "hardhat ignition deploy --network bscTestnet ignition/modules/ConfidentialOptionsBsc.ts",
+    "export:bsc": "node scripts/export-frontend.mjs 97 bsc-v2",
     "export:localhost": "node scripts/export-frontend.mjs 31337",
-    "verify:bsc": "hardhat ignition verify --network bscTestnet chain-97"
+    "verify:bsc": "hardhat ignition verify --network bscTestnet bsc-v2"
   },
   "dependencies": {
     "@fhevm/solidity": "^0.14.9",

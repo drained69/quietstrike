@@ -15,6 +15,7 @@ export default buildModule('ConfidentialOptions', (m) => {
   const cUSDC = m.contract('ConfidentialWrapper', [mUSDC, 'Confidential USD Coin', 'cUSDC'], { id: 'cUSDC' });
 
   const options = m.contract('ConfidentialOptions', [cBTC, cUSDC]);
+  const demo = m.contract('DemoMaker', [options, mBTC, cBTC]);
 
-  return { mBTC, mUSDC, cBTC, cUSDC, options };
+  return { mBTC, mUSDC, cBTC, cUSDC, options, demo };
 });

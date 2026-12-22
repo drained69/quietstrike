@@ -5,12 +5,12 @@ never be pasted into a chat, a file in the repo, or a `.env` that could be commi
 
 What gets deployed (chain 97, Zama's FHEVM is live there):
 
-| Contract | Source |
-|---|---|
-| `mBTC` faucet ERC-20 | new, `FaucetToken` |
-| `cBTC` confidential wrapper (with observer access) | new, `ConfidentialWrapper` |
-| `cUSDC` | **Zama's official cUSDCMock** `0xbD87…9e78`, already deployed and registry-listed (not redeployed) |
-| `ConfidentialOptions` | new, about 14.8 KB of bytecode (limit 24 KB) |
+| Contract                                           | Source                                                                                             |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `mBTC` faucet ERC-20                               | new, `FaucetToken`                                                                                 |
+| `cBTC` confidential wrapper (with observer access) | new, `ConfidentialWrapper`                                                                         |
+| `cUSDC`                                            | **Zama's official cUSDCMock** `0xbD87…9e78`, already deployed and registry-listed (not redeployed) |
+| `ConfidentialOptions`                              | new, about 14.8 KB of bytecode (limit 24 KB)                                                       |
 
 ---
 
@@ -63,9 +63,13 @@ npx hardhat keystore list
 npm run deploy:bsc
 ```
 
-Ignition shows the plan and asks you to confirm, then deploys mBTC → cBTC → ConfidentialOptions and prints the
-addresses. It records progress in `ignition/deployments/chain-97/`, so if the RPC drops halfway, re-running the
-same command resumes instead of redeploying.
+Ignition shows the plan and asks you to confirm, then deploys ConfidentialOptions and the DemoMaker on the existing
+mBTC/cBTC pair (so shielded balances carry over) and Zama's cUSDCMock, and prints the addresses. It records
+progress in `ignition/deployments/bsc-v2/`, so if the RPC drops halfway, re-running the same command resumes
+instead of redeploying.
+
+To deploy everything from scratch instead (new mBTC and cBTC too), run `npm run deploy:bsc:fresh`, then
+`node scripts/export-frontend.mjs 97` (it reads `ignition/deployments/chain-97/`).
 
 ## 3. Point the frontend at the deployment
 
@@ -119,15 +123,15 @@ Or from the terminal: `cd frontend && npx vercel` (then `npx vercel --prod`).
 
 ## Troubleshooting
 
-| Symptom | Fix |
-|---|---|
-| `Configuration variable BSC_TESTNET_… not found` | Run the `keystore set` commands from `contracts/`. |
-| `insufficient funds` | The deployer needs more tBNB. |
+| Symptom                                                              | Fix                                                                                                                                                                                                                       |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Configuration variable BSC_TESTNET_… not found`                     | Run the `keystore set` commands from `contracts/`.                                                                                                                                                                        |
+| `insufficient funds`                                                 | The deployer needs more tBNB.                                                                                                                                                                                             |
 | Ignition reports a reconciliation error after you changed a contract | Deploy fresh with `npx hardhat ignition deploy --network bscTestnet ignition/modules/ConfidentialOptionsBsc.ts --reset`, then `npm run export:bsc` again. This gives new addresses; old options stay on the old contract. |
-| App says "not deployed" | `deployment.json` still has the placeholder: run `npm run export:bsc` and rebuild / redeploy the frontend. |
-| "This wallet has no ACL access…" right after a transaction | Wait one or two blocks and retry: the relayer reads the ACL from chain state. |
-| Decryption fails with a permit / signature error | Click "Lock" on the wallet panel, then sign the permit again. |
-| Wallet on the wrong network | Click "Switch to BSC Testnet" in the header (chain 97). |
+| App says "not deployed"                                              | `deployment.json` still has the placeholder: run `npm run export:bsc` and rebuild / redeploy the frontend.                                                                                                                |
+| "This wallet has no ACL access…" right after a transaction           | Wait one or two blocks and retry: the relayer reads the ACL from chain state.                                                                                                                                             |
+| Decryption fails with a permit / signature error                     | Click "Lock" on the wallet panel, then sign the permit again.                                                                                                                                                             |
+| Wallet on the wrong network                                          | Click "Switch to BSC Testnet" in the header (chain 97).                                                                                                                                                                   |
 
 ## Going back to a local demo
 

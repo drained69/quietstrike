@@ -7,6 +7,7 @@ import { errorMessage, formatUnits6, parseUnits6 } from '../lib/format';
 import { useTx } from '../lib/useTx';
 import { usePermit } from './Desk';
 import { TxStatus } from './TxStatus';
+import { Term } from './Term';
 
 const EXPIRIES = [
   { label: '1h', secs: 3_600 },
@@ -52,8 +53,31 @@ export function WriteOption() {
   } catch {
     escrow = undefined;
   }
-  const available = isCall ? balBase.data : balQuote.data;
+  // Only trust a balance this wallet can read right now: after Lock, the cached value is stale.
+  const available = permit.hasPermit ? (isCall ? balBase.data : balQuote.data) : undefined;
   const short = escrow !== undefined && available !== undefined && escrow > available;
+
+  const term =
+    EXPIRIES.find((x) => x.secs === expiry)
+      ?.label.replace('h', ' hour')
+      .replace('d', ' days') ?? '';
+  const termText = term === '1 days' ? '1 day' : term;
+  const fmt = (x: string) => {
+    try {
+      return formatUnits6(parseUnits6(x || '0'));
+    } catch {
+      return x;
+    }
+  };
+  const plain =
+    notional === undefined
+      ? 'Enter a size, strike and premium to see the deal.'
+      : (isCall
+          ? `You lock ${fmt(size)} cBTC and earn ${fmt(premium)} cUSDC when someone buys. If they exercise within ${termText}, they pay you ${formatUnits6(notional)} cUSDC for it, a sale at ${fmt(strike)} per BTC. If not, your cBTC comes back.`
+          : `You lock ${formatUnits6(notional)} cUSDC and earn ${fmt(premium)} cUSDC when someone buys. If they exercise within ${termText}, you buy ${fmt(size)} cBTC from them at ${fmt(strike)} per BTC. If not, your cUSDC comes back.`) +
+        (taker
+          ? ' Only that address can buy it.'
+          : ' Nobody can buy it until you offer it to chosen buyers or start a sealed-bid auction.');
 
   const submit = async () => {
     setFormError('');
@@ -126,28 +150,46 @@ export function WriteOption() {
 
       <div className="form-grid">
         <label>
-          <span>Size</span>
+          <span>
+            <Term k="size">Size</Term>
+          </span>
           <div className="input-wrap">
             <input className="input" value={size} onChange={(e) => setSize(e.target.value)} inputMode="decimal" />
             <em>cBTC</em>
           </div>
         </label>
         <label>
-          <span>Strike</span>
+          <span>
+            <Term k="strike" end>
+              Strike
+            </Term>
+          </span>
           <div className="input-wrap">
             <input className="input" value={strike} onChange={(e) => setStrike(e.target.value)} inputMode="decimal" />
             <em>cUSDC / BTC</em>
           </div>
         </label>
         <label>
-          <span>{taker ? 'Premium' : 'Premium · or auction reserve'}</span>
+          <span>
+            <Term k="premium">Premium</Term>
+            {!taker && (
+              <>
+                {' · or '}
+                <Term k="reserve">auction reserve</Term>
+              </>
+            )}
+          </span>
           <div className="input-wrap">
             <input className="input" value={premium} onChange={(e) => setPremium(e.target.value)} inputMode="decimal" />
             <em>cUSDC</em>
           </div>
         </label>
         <label>
-          <span>Expires in</span>
+          <span>
+            <Term k="expiry" end>
+              Expires in
+            </Term>
+          </span>
           <div className="seg seg-full">
             {EXPIRIES.map((x) => (
               <button key={x.label} className={expiry === x.secs ? 'on' : ''} onClick={() => setExpiry(x.secs)}>
@@ -157,15 +199,20 @@ export function WriteOption() {
           </div>
         </label>
         <label className="span-2">
-          <span>Counterparty (optional)</span>
+          <span>Buyer&apos;s address (optional)</span>
           <input
             className="input mono"
-            placeholder="0x… or leave empty for RFQ / sealed-bid auction"
+            placeholder="0x… or leave empty to choose buyers or run an auction later"
             value={taker}
             onChange={(e) => setTaker(e.target.value.trim())}
           />
         </label>
       </div>
+
+      <p className="plain">
+        <span className="deal-label">In plain words</span>
+        {plain}
+      </p>
 
       <div className="summary">
         <div>

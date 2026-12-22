@@ -1,5 +1,5 @@
 // Copies deployed addresses and ABIs into the frontend.
-// Usage: node scripts/export-frontend.mjs [chainId]      (default 97 = BSC testnet)
+// Usage: node scripts/export-frontend.mjs [chainId] [deploymentId]   (default 97 = BSC testnet, id chain-<chainId>)
 //        node scripts/export-frontend.mjs --placeholder  (ABIs only, zero addresses)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -11,7 +11,8 @@ const placeholder = arg === '--placeholder';
 const chainId = placeholder ? '97' : arg;
 const zero = '0x0000000000000000000000000000000000000000';
 
-const file = join(root, `ignition/deployments/chain-${chainId}/deployed_addresses.json`);
+const deploymentId = process.argv[3] ?? `chain-${chainId}`;
+const file = join(root, `ignition/deployments/${deploymentId}/deployed_addresses.json`);
 if (!placeholder && !existsSync(file)) throw new Error(`No deployment found at ${file}`);
 const deployed = placeholder ? {} : JSON.parse(readFileSync(file, 'utf8'));
 const OFFICIAL = {
@@ -19,7 +20,9 @@ const OFFICIAL = {
   cUSDC: '0xbD875FBC6048461f703691793049Da082CeF9e78',
 };
 const official = chainId === '97';
-const addr = (id) => deployed[`ConfidentialOptions#${id}`] ?? ((official && OFFICIAL[id]) || zero);
+// Keys look like `<ModuleId>#<futureId>`; match on the future id so any module name works.
+const addr = (id) =>
+  Object.entries(deployed).find(([k]) => k.endsWith(`#${id}`))?.[1] ?? ((official && OFFICIAL[id]) || zero);
 const abi = (name) => JSON.parse(readFileSync(join(root, `artifacts/contracts/${name}`), 'utf8')).abi;
 
 const out = {
@@ -35,10 +38,12 @@ const out = {
     mUSDC: addr('mUSDC'),
     cBTC: addr('cBTC'),
     cUSDC: addr('cUSDC'),
+    demo: addr('DemoMaker'),
   },
   abis: {
     options: abi('ConfidentialOptions.sol/ConfidentialOptions.json'),
     faucet: abi('mocks/FaucetToken.sol/FaucetToken.json'),
+    demo: abi('DemoMaker.sol/DemoMaker.json'),
   },
 };
 

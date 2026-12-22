@@ -1,4 +1,5 @@
 import {
+  useDecryptValues,
   useConfidentialBalance,
   useConfidentialIsOperator,
   useConfidentialSetOperator,
@@ -11,7 +12,8 @@ import {
 import { useState } from 'react';
 import { type Address, formatUnits, parseUnits } from 'viem';
 import { useAccount, useReadContract } from 'wagmi';
-import { ADDR, FAUCET_ABI, FAUCET_KIND, MINT_ABI } from '../lib/deployment';
+import { ADDR, FAUCET_ABI, FAUCET_KIND, MINT_ABI, OPTIONS_ABI } from '../lib/deployment';
+import { type Hex } from 'viem';
 import { errorMessage, formatUnits6, parseUnits6 } from '../lib/format';
 import { useTx } from '../lib/useTx';
 import { usePermit } from './Desk';
@@ -69,6 +71,54 @@ export function Wallet() {
       {TOKENS.map((t) => (
         <TokenRow key={t.key} token={t} hasPermit={permit.hasPermit} />
       ))}
+      <Portfolio hasPermit={permit.hasPermit} />
+    </div>
+  );
+}
+
+const ZERO_HANDLE = /^0x0+$/;
+
+/** Encrypted running totals the options contract keeps per address: collateral locked in options you wrote and
+ *  collateral you can claim from options you hold. Only you (or a delegate) can decrypt them. */
+function Portfolio({ hasPermit }: { hasPermit: boolean }) {
+  const { address } = useAccount();
+  const totals = useReadContract({
+    address: ADDR.options,
+    abi: OPTIONS_ABI,
+    functionName: 'portfolioOf',
+    args: [address as Address],
+    query: { enabled: !!address, refetchInterval: 12_000 },
+  });
+  const handles = (totals.data as readonly Hex[] | undefined) ?? [];
+  const live = handles.filter((h) => !ZERO_HANDLE.test(h));
+  const clear = useDecryptValues(
+    live.map((h) => ({ encryptedValue: h, contractAddress: ADDR.options })),
+    { enabled: hasPermit && live.length > 0 },
+  );
+  const show = (i: number, unit: string) => {
+    const h = handles[i];
+    if (!h || ZERO_HANDLE.test(h)) return `0 ${unit}`;
+    const x = clear.data?.[h] as bigint | undefined;
+    return x === undefined ? '••••' : `${formatUnits6(x)} ${unit}`;
+  };
+  return (
+    <div className="portfolio">
+      <div className="portfolio-head">
+        <span className="mono small">Positions</span>
+        <span className="muted small">encrypted totals, only you can read them</span>
+      </div>
+      <div className="portfolio-grid">
+        <div>
+          <span className="muted small">Locked as writer</span>
+          <strong>{show(0, 'cBTC')}</strong>
+          <strong>{show(1, 'cUSDC')}</strong>
+        </div>
+        <div>
+          <span className="muted small">Claimable as holder</span>
+          <strong>{show(2, 'cBTC')}</strong>
+          <strong>{show(3, 'cUSDC')}</strong>
+        </div>
+      </div>
     </div>
   );
 }

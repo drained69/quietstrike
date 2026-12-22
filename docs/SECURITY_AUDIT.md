@@ -1,0 +1,175 @@
+# Security review: Quietstrike contracts
+
+**Scope:** `contracts/contracts/ConfidentialOptions.sol`, `contracts/contracts/DemoMaker.sol`,
+`contracts/contracts/mocks/ConfidentialWrapper.sol`, `contracts/contracts/mocks/FaucetToken.sol`, and the
+frontend checks that guard users from silent-zero transfers.
+**Compiler:** solc 0.8.27, cancun, viaIR. **Libraries:** `@fhevm/solidity` 0.14.9, OpenZeppelin Confidential
+Contracts 0.5.3, OpenZeppelin Contracts 5.6.
+**Date:** December 2026.
+
+> This is an internal review by the project, not an independent audit. It covers every external function line by
+> line, and every fix is backed by a test. Before mainnet, the contracts need a third-party audit (see
+> [MAINNET.md](MAINNET.md)).
+
+## Summary
+
+| ID          | Title                                                                | Severity      | Status                         |
+| ----------- | -------------------------------------------------------------------- | ------------- | ------------------------------ |
+| L-01        | Auction reserve could already be known to bidders                    | Low           | Fixed                          |
+| L-02        | Auction bidders could buy at a premium they cannot see               | Low           | Fixed                          |
+| L-03        | No public signal that an offer is unfunded                           | Low           | Fixed                          |
+| I-01        | Writer could name themself as taker                                  | Informational | Fixed                          |
+| I-02        | `BASE_UNIT` silently truncates for tokens with more than 19 decimals | Informational | Fixed                          |
+| I-03        | A position could be transferred to the options contract itself       | Informational | Fixed                          |
+| L-04        | "Settle N expired" could build a transaction over the gas cap        | Low           | Fixed                          |
+| I-04        | UI used a cached balance after the permit was locked                 | Informational | Fixed                          |
+| I-05        | A failed public "funded" check never retried                         | Informational | Fixed                          |
+| A-01 … A-09 | Design trade-offs and platform limits                                | —             | Acknowledged, documented below |
+
+No Critical, High or Medium issues were found; four Low issues were fixed. The core money paths (escrow, purchase, exercise, refunds,
+settlement, Vickrey pricing) hold under every scenario reviewed, including ERC-7984's silent-zero transfers.
+
+## Method
+
+1. **State machine.** For each of the 8 statuses, listed which functions can enter and leave it and checked that
+   no path leaves funds stranded or lets a status be skipped (`Open → Pending → Active → Settled`,
+   `Open → Auction → Awarding → Active | Open`, `Open → Cancelled`).
+2. **Token flows.** Traced every `confidentialTransferFrom` and `confidentialTransfer`. The contract only pulls
+   from `msg.sender` and always credits what a transfer _returned_, never what it asked for. For every escrowed
+   handle, checked that it leaves exactly once (pay out, or refund).
+3. **Silent zero transfers.** ERC-7984 moves an encrypted 0 instead of reverting on a short balance. Checked
+   each pull for what happens when the writer, buyer, bidder or exerciser is short: the `funded`, `purchaseOk`
+   and exercise `ok` ebools catch all four, and the matching refunds return exactly what moved.
+4. **FHE arithmetic.** `mulDiv` bounds (`MAX_SIZE × MAX_STRIKE / BASE_UNIT` fits in `uint64` at 6 decimals),
+   `FHE.sub` in the Vickrey refund (price ≤ winning bid holds because the second bid ≤ best and the reserve ≤
+   best), and the new running totals (every subtraction mirrors an earlier addition of the same handle).
+5. **ACL.** For every stored handle, listed who receives `FHE.allow`, and checked that fresh handles (zeros
+   after cancel or settle, new totals, new collateral after exercise) are re-granted, so parties never lose read
+   access.
+6. **Public decryption.** `confirmPurchase` and `settleAuction` verify the KMS proof against the **stored**
+   handle, so a forged clear value or a replayed proof from an earlier purchase reverts.
+7. **Reentrancy and external calls.** Every token-moving function is `nonReentrant`; the pair tokens are
+   immutable and trusted; the receiver hook only accepts calls from the two pair tokens.
+8. **Information flow.** For each revert and each public value, asked what an observer learns about encrypted
+   terms. Out-of-range terms make an offer unfunded instead of reverting, so a revert never leaks a term.
+9. **Tests.** 38 end-to-end tests on the FHEVM mock, including the HCU budget of every entry point against BSC
+   testnet's live caps.
+
+## Findings
+
+### L-01: Auction reserve could already be known to bidders (fixed)
+
+`startAuction` turns the offer's premium into the auction's secret reserve. It only checked that the offer was
+`Open`. If the writer had named a taker, or had shared the terms with a maker through `shareTerms`, those
+addresses could already decrypt the premium, so a bidder could know the "secret" reserve. That contradicts the
+contract's stated guarantee that bidders "never see the reserve".
+
+**Fix.** The contract counts the addresses that can read the premium (`premiumViewers`). `startAuction` reverts
+with `TermsAlreadyShared` unless that count is zero, and the UI hides the auction button and explains why.
+**Test:** `keeps the auction reserve secret: no auction once anyone can read the premium`.
+
+### L-02: Auction bidders could buy at a premium they cannot see (fixed)
+
+Inviting a bidder used to set `isApprovedTaker`, the same flag that allows a purchase. If an auction ended with no
+winning bid, the offer returned to `Open` and every invited bidder could call `buyOption`. With the operator flow,
+that pulls `o.premium`, an amount the bidder was never allowed to decrypt.
+
+**Fix.** Bidders get a separate `isInvitedBidder` flag, checked by `_placeBid`. Buying still needs
+`isApprovedTaker`, which only comes with full terms (`_allowTerms`). After a failed auction, the writer can sell
+to a bidder in the open with `shareTerms`. **Test:** `never lets an auction bidder buy at the reserve they cannot
+see`.
+
+### L-03: No public signal that an offer is unfunded (fixed)
+
+A writer whose shielded balance is short creates an offer whose collateral is an encrypted zero. The buyer only
+found out after paying the premium into escrow and waiting for the KMS round trip (the purchase then fails and
+refunds). A careless or malicious writer could keep buyers cycling through failed purchases.
+
+**Fix.** `writeOption` makes the `funded` ebool publicly decryptable and emits `OfferFunding`. Anyone can now
+check, with a KMS-signed result, that an offer is fully collateralised before paying. The bit says nothing about
+the terms beyond "in range", and nothing about call vs put. The UI shows "funded in full ✓" or "unfunded" and
+hides Buy and Bid on unfunded offers. **Test:** `publishes whether an offer is funded, to anyone, without
+revealing the terms`.
+
+### I-01: Writer could name themself as taker (fixed)
+
+`shareTerms` rejected the writer as taker, but `writeOption` did not. It was harmless (a writer paying their own
+premium), but inconsistent. `_write` now reverts with `InvalidAddress`. **Test:** `refuses a writer naming
+themself as taker`.
+
+### I-02: `BASE_UNIT` truncation (fixed)
+
+`uint64(10 ** decimals)` silently truncates above 19 decimals. ERC-7984 wrappers cap at 6 decimals, so this was
+unreachable with the deployed tokens, but the constructor now reverts with `UnsupportedDecimals` above 18.
+
+### I-03: Position transfer to the contract itself (fixed)
+
+`transferPosition(id, address(options))` would make the option unexercisable, a self-inflicted loss.
+`transferPosition` now rejects it. **Test:** `rejects a position transfer to the contract itself`.
+
+### L-04: "Settle N expired" could build a transaction over the gas cap (fixed)
+
+`settleExpired` settles a caller-supplied list. Each settlement costs about 1.7M gas and 1.8M HCU (it returns both
+collateral legs and updates the writer's and holder's encrypted totals). The UI sent every expired id in one
+transaction, so with ten or more expired options the transaction would exceed the 16.7M per-transaction gas cap
+(EIP-7825) and revert, and nobody could settle from the UI.
+
+**Fix.** The UI settles at most 5 options per transaction ("Settle 5 of 9 expired", then "Settle 4 expired"). A
+worst-case batch of 5 (same writer, same holder, all bought) measures 9.1M HCU, 1.24M depth and 8.4M gas. **Test:**
+`fits a full UI batch under the BSC HCU caps`, which also asserts the gas cap.
+
+### I-04: UI used a cached balance after the permit was locked (fixed)
+
+After Lock, the write form and the book kept using the last decrypted balance to block payments, while also
+asking the user to sign the permit. Balance checks now only use a balance the wallet can currently decrypt.
+
+### I-05: A failed public "funded" check never retried (fixed)
+
+If the relayer request for an offer's public funded bit failed, the row showed "checking…" indefinitely and the Buy
+button stayed visible. The row now says "check failed" with a retry link.
+
+## Acknowledged design trade-offs
+
+| ID   | Topic                                                 | Notes                                                                                                                                                                                                                                                                        |
+| ---- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A-01 | Liveness depends on Zama's KMS                        | `Pending` and `Awarding` need a KMS-signed public decryption to move on. Anyone can relay it, and the values are publicly decryptable, so no party can block it. `settle` only handles `Open` and `Active`; a `Pending` option past expiry is refunded by `confirmPurchase`. |
+| A-02 | ACL grants are permanent                              | FHE ACL cannot be revoked. A previous holder (after `transferPosition`), approved takers and invited bidders keep read access to the terms they were shown. Use fresh addresses for sensitive positions.                                                                     |
+| A-03 | A bidder learns whether their own bid met the reserve | A bid under the reserve is refunded at once, which the bidder sees in their own balance. One bid per address and invitation-only auctions limit probing.                                                                                                                     |
+| A-04 | Approved takers can start purchases they cannot fund  | Each attempt makes an offer `Pending` until the KMS round trip completes. Only addresses the writer approved can do this.                                                                                                                                                    |
+| A-05 | Token trust                                           | The pair is immutable. On BSC testnet the quote token is Zama's cUSDCMock, an upgradeable proxy that Zama controls.                                                                                                                                                          |
+| A-06 | Demo maker                                            | `DemoMaker` writes options with public constant terms (encrypted on-chain with `FHE.asEuint64`), has no owner, and keeps the premiums and payments it receives. It exists only for the testnet demo.                                                                         |
+| A-07 | Metadata                                              | Addresses, token pair, expiry, lifecycle stage and timing are public.                                                                                                                                                                                                        |
+| A-08 | One auction per offer                                 | A failed auction returns the offer to `Open`. It can then be sold by RFQ, or cancelled and rewritten.                                                                                                                                                                        |
+| A-09 | Collateral returns need a transaction                 | After expiry anyone can call `settle` or `settleExpired(ids)` (batch, skips ineligible ids). There is no on-chain scheduler; a keeper or the UI's "Settle N expired" button triggers it.                                                                                     |
+
+## New code reviewed in this pass
+
+- **`writeOptionFromHandles`.** Lets contracts write options from ciphertexts they hold. Requires
+  `FHE.isSenderAllowed` on all four handles, so a caller cannot reuse someone else's ciphertexts (tested), and
+  the FHE library re-checks each handle's type when it is used.
+- **Encrypted portfolio totals.** Per address: collateral locked as writer and claimable as holder, both tokens.
+  Updated on write, confirm, auction award, transfer, exercise (only what actually left escrow), cancel and
+  settle. Each update re-grants the owner's ACL. Tested through every transition, including a failed second
+  exercise.
+- **`settleExpired`.** Loops over caller-supplied ids and settles only eligible ones, so a bad id cannot revert
+  the batch.
+- **`DemoMaker`.** No owner and no withdrawal path. A 10-minute cooldown per address and action. Tops up from the public mBTC
+  faucet, and if the faucet is on cooldown it still writes, and the public funded bit shows the offer as unfunded.
+
+## HCU budget (BSC testnet caps: 20,000,000 per transaction, 5,000,000 depth)
+
+| Entry point                                      |       HCU |     Depth |
+| ------------------------------------------------ | --------: | --------: |
+| `writeOption`                                    | 5,320,288 | 3,274,000 |
+| `buyOption`                                      |   731,032 |   369,000 |
+| `confirmPurchase`                                |   910,128 |   369,000 |
+| `exercise`                                       | 4,632,258 | 1,018,000 |
+| Buy with `confidentialTransferAndCall`           | 1,589,128 |   776,000 |
+| `cancelOffer`                                    | 1,496,128 |   369,000 |
+| Sealed bid                                       | 2,159,160 |   783,000 |
+| `closeAuction`                                   |   225,032 |   225,000 |
+| `settleAuction`                                  | 1,876,096 |   804,000 |
+| `withdrawBid`                                    |   586,064 |   369,000 |
+| `settleExpired`, 5 options (the UI's batch size) | 9,100,640 | 1,237,000 |
+| `DemoMaker.requestOption`                        | 5,537,544 | 3,274,032 |
+| `DemoMaker.requestAuction`                       | 6,192,416 | 3,343,032 |

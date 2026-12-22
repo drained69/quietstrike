@@ -42,6 +42,11 @@ export function errorMessage(e: unknown): string {
   if (/insufficient funds|exceeds the balance of the account/i.test(msg)) {
     return 'Not enough tBNB for gas. Get some from the BNB Chain testnet faucet.';
   }
+  if (/Cooldown/.test(msg)) return 'The demo maker serves each wallet once every 10 minutes. Try again shortly.';
+  if (/TermsAlreadyShared/.test(msg)) {
+    return 'Someone can already read this premium, so it cannot be a secret auction reserve.';
+  }
+  if (/NotApprovedTaker/.test(msg)) return 'This wallet is not approved for this offer.';
   if (/fetch failed|failed to fetch|network ?error|timeout|took too long/i.test(msg)) {
     return 'Network hiccup reaching BSC testnet or the Zama relayer. Try again in a moment.';
   }

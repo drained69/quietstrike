@@ -18,7 +18,17 @@ const ROWS: [string, string, string][] = [
     'Each bidder their own bid; clearing price: writer and winner. Only the winner address is decrypted',
   ],
   ['Terms after expiry', 'Publicly decryptable only if writer and holder both agree', 'Everyone, with a KMS proof'],
+  [
+    'Offer funded?',
+    'One bit per offer, publicly decryptable so nobody buys an option that cannot activate',
+    'Everyone',
+  ],
   ['Purchase funded?', 'One bit, publicly decrypted and checked with KMS signatures', 'Everyone'],
+  [
+    'Your portfolio totals',
+    'Encrypted running sums of collateral you locked and collateral you can claim (FHE.add / FHE.sub)',
+    'You, and anyone you delegate to',
+  ],
   [
     'Call or put',
     'Encrypted (ebool). Both tokens move on every write and exercise, so even the token flow is the same',

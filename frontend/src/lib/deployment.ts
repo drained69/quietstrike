@@ -15,13 +15,17 @@ export const deployment = raw as {
     mUSDC: Address;
     cBTC: Address;
     cUSDC: Address;
+    /** Keyless on-chain counterparty that writes demo options and runs demo auctions. */
+    demo?: Address;
   };
-  abis: { options: Abi; faucet: Abi };
+  abis: { options: Abi; faucet: Abi; demo?: Abi };
 };
 
 export const ADDR = deployment.addresses;
 export const OPTIONS_ABI = deployment.abis.options;
 export const FAUCET_ABI = deployment.abis.faucet;
+export const DEMO_ABI = deployment.abis.demo ?? [];
+export const HAS_DEMO = !!ADDR.demo && !/^0x0+$/.test(ADDR.demo) && DEMO_ABI.length > 0;
 export const IS_DEPLOYED = deployment.deployed;
 export const OFFICIAL_QUOTE = !!deployment.officialQuote;
 export const FAUCET_KIND = deployment.faucet ?? {
