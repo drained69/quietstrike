@@ -68,7 +68,10 @@ mBTC/cBTC pair (so shielded balances carry over) and Zama's cUSDCMock, and print
 progress in `ignition/deployments/bsc-v2/`, so if the RPC drops halfway, re-running the same command resumes
 instead of redeploying.
 
-To deploy everything from scratch instead (new mBTC and cBTC too), run `npm run deploy:bsc:fresh`, then
+The repo already records a finished deployment there, so running it again deploys nothing new. For your own copy,
+add `-- --reset`: `npm run deploy:bsc -- --reset`. This replaces the recorded addresses.
+
+To deploy everything from scratch instead (new mBTC and cBTC too, no DemoMaker), run `npm run deploy:bsc:fresh -- --reset`, then
 `node scripts/export-frontend.mjs 97` (it reads `ignition/deployments/chain-97/`).
 
 ## 3. Point the frontend at the deployment
@@ -83,8 +86,12 @@ Commit this file: the hosted frontend reads it at build time.
 ## 4. Verify the source on BscScan (optional, recommended for judges)
 
 ```bash
+npx hardhat keystore set ETHERSCAN_API_KEY
 npm run verify:bsc
 ```
+
+One free etherscan.io key covers BscScan testnet. The `HHE80027` Blockscout line is harmless: chain 97 has no
+Blockscout explorer configured.
 
 ## 5. Test the live app on your machine
 
@@ -123,15 +130,15 @@ Or from the terminal: `cd frontend && npx vercel` (then `npx vercel --prod`).
 
 ## Troubleshooting
 
-| Symptom                                                              | Fix                                                                                                                                                                                                                       |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Configuration variable BSC_TESTNET_… not found`                     | Run the `keystore set` commands from `contracts/`.                                                                                                                                                                        |
-| `insufficient funds`                                                 | The deployer needs more tBNB.                                                                                                                                                                                             |
-| Ignition reports a reconciliation error after you changed a contract | Deploy fresh with `npx hardhat ignition deploy --network bscTestnet ignition/modules/ConfidentialOptionsBsc.ts --reset`, then `npm run export:bsc` again. This gives new addresses; old options stay on the old contract. |
-| App says "not deployed"                                              | `deployment.json` still has the placeholder: run `npm run export:bsc` and rebuild / redeploy the frontend.                                                                                                                |
-| "This wallet has no ACL access…" right after a transaction           | Wait one or two blocks and retry: the relayer reads the ACL from chain state.                                                                                                                                             |
-| Decryption fails with a permit / signature error                     | Click "Lock" on the wallet panel, then sign the permit again.                                                                                                                                                             |
-| Wallet on the wrong network                                          | Click "Switch to BSC Testnet" in the header (chain 97).                                                                                                                                                                   |
+| Symptom                                                              | Fix                                                                                                                                                 |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Configuration variable BSC_TESTNET_… not found`                     | Run the `keystore set` commands from `contracts/`.                                                                                                  |
+| `insufficient funds`                                                 | The deployer needs more tBNB.                                                                                                                       |
+| Ignition reports a reconciliation error after you changed a contract | Deploy again with `npm run deploy:bsc -- --reset`, then `npm run export:bsc` again. This gives new addresses; old options stay on the old contract. |
+| App says "not deployed"                                              | `deployment.json` still has the placeholder: run `npm run export:bsc` and rebuild / redeploy the frontend.                                          |
+| "This wallet has no ACL access…" right after a transaction           | Wait one or two blocks and retry: the relayer reads the ACL from chain state.                                                                       |
+| Decryption fails with a permit / signature error                     | Click "Lock" on the wallet panel, then sign the permit again.                                                                                       |
+| Wallet on the wrong network                                          | Click "Switch to BSC Testnet" in the header (chain 97).                                                                                             |
 
 ## Going back to a local demo
 

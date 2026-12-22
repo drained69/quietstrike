@@ -12,14 +12,18 @@ Built for the **BNB Privacy Hackathon, Zama track: Confidential Onchain Finance.
 tokens, the decryption permit, shielding and approval, then offers an on-chain **demo market maker**, so a judge
 with one wallet can buy, exercise and win a sealed-bid auction alone.
 
-| Contract (BSC testnet)                   | Address                                                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| ConfidentialOptions                      | [`0xb07186381BE80Efda7B25022f428079c9913Ce9a`](https://testnet.bscscan.com/address/0xb07186381BE80Efda7B25022f428079c9913Ce9a) |
-| DemoMaker (demo counterparty)            | [`0x23f3BDE4727cC8d6c517fC9b2370A1aB3E27acB7`](https://testnet.bscscan.com/address/0x23f3BDE4727cC8d6c517fC9b2370A1aB3E27acB7) |
-| cBTC (ERC-7984 wrapper, observer access) | [`0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b`](https://testnet.bscscan.com/address/0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b) |
-| cUSDC (Zama's official cUSDCMock)        | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
-| mBTC (faucet ERC-20)                     | [`0x6cD2C356fb51ACAc258652E379794F654631e74C`](https://testnet.bscscan.com/address/0x6cD2C356fb51ACAc258652E379794F654631e74C) |
-| USDCMock (Zama's, open mint)             | [`0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC`](https://testnet.bscscan.com/address/0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC) |
+| Contract (BSC testnet)                   | Address                                                                                                                             |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| ConfidentialOptions                      | [`0xb07186381BE80Efda7B25022f428079c9913Ce9a`](https://testnet.bscscan.com/address/0xb07186381BE80Efda7B25022f428079c9913Ce9a#code) |
+| DemoMaker (demo counterparty)            | [`0x23f3BDE4727cC8d6c517fC9b2370A1aB3E27acB7`](https://testnet.bscscan.com/address/0x23f3BDE4727cC8d6c517fC9b2370A1aB3E27acB7#code) |
+| cBTC (ERC-7984 wrapper, observer access) | [`0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b`](https://testnet.bscscan.com/address/0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b)      |
+| cUSDC (Zama's official cUSDCMock)        | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78)      |
+| mBTC (faucet ERC-20)                     | [`0x6cD2C356fb51ACAc258652E379794F654631e74C`](https://testnet.bscscan.com/address/0x6cD2C356fb51ACAc258652E379794F654631e74C)      |
+| USDCMock (Zama's, open mint)             | [`0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC`](https://testnet.bscscan.com/address/0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC)      |
+
+All four Quietstrike contracts are source-verified as exact matches on Sourcify. ConfidentialOptions and DemoMaker are also
+verified on BscScan (links above); see Sourcify for [cBTC](https://sourcify.dev/server/repo-ui/97/0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b)
+and [mBTC](https://sourcify.dev/server/repo-ui/97/0x6cD2C356fb51ACAc258652E379794F654631e74C).
 
 |               |                                                                                                                                              |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -205,9 +209,13 @@ Store secrets in Hardhat's encrypted keystore. They are never written to a file 
 ```bash
 npx hardhat keystore set BSC_TESTNET_RPC_URL
 npx hardhat keystore set BSC_TESTNET_PRIVATE_KEY
-npm run deploy:bsc
+npm run deploy:bsc -- --reset
 npm run export:bsc
+npm run verify:bsc   # optional, needs ETHERSCAN_API_KEY in the keystore
 ```
+
+The repo records our live deployment in `ignition/deployments/bsc-v2/`; `--reset` replaces that record so you get your
+own contracts. To run only the app against the live contracts, skip this section.
 
 `export:bsc` writes addresses and ABIs to `frontend/src/deployment.json`. Get test BNB from the
 [BNB Chain faucet](https://www.bnbchain.org/en/testnet-faucet).
