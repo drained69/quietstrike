@@ -16,6 +16,11 @@ const EXPIRIES = [
   { label: '30d', secs: 30 * 86_400 },
 ];
 
+/** The contract's range (MAX_SIZE, MAX_STRIKE). Outside it an offer is written but can never be funded, silently. */
+const MAX_SIZE = 1_000_000n * 1_000_000n;
+const MAX_STRIKE = 10_000_000n * 1_000_000n;
+const MAX_U64 = 2n ** 64n - 1n;
+
 export function WriteOption() {
   const { address } = useAccount();
   const encrypt = useEncrypt();
@@ -88,6 +93,13 @@ export function WriteOption() {
       p = parseUnits6(premium);
     } catch (e) {
       return setFormError(errorMessage(e));
+    }
+    if (s === 0n || s > MAX_SIZE) return setFormError('Size must be above 0 and at most 1,000,000 cBTC.');
+    if (k === 0n || k > MAX_STRIKE) return setFormError('Strike must be above 0 and at most 10,000,000 cUSDC.');
+    if ((s * k) / 1_000_000n === 0n) return setFormError('Size times strike is too small. Raise one of them.');
+    if (p > MAX_U64) return setFormError('That premium is too large.');
+    if (taker.toLowerCase() === address?.toLowerCase()) {
+      return setFormError("The buyer can't be your own wallet. Leave it empty to choose buyers later.");
     }
     if (taker && !isAddress(taker)) return setFormError('Counterparty must be an address, or empty for RFQ');
 

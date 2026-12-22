@@ -87,9 +87,13 @@ const READS = 9; // contract reads per option
  *  16.7M gas (contracts/test: "fits a full UI batch"). Larger batches would revert, so the button settles in chunks. */
 const SETTLE_BATCH = 5;
 
+/** Rows rendered at once. Each open row asks the relayer for its public funded bit, so older ones load on demand. */
+const PAGE = 20;
+
 export function OptionBook() {
   const { address } = useAccount();
   const [filter, setFilter] = useState<'mine' | 'all'>('mine');
+  const [shown, setShown] = useState(PAGE);
   const now = useChainNow();
   const settleTx = useTx();
 
@@ -133,6 +137,7 @@ export function OptionBook() {
       { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'isInvitedBidder', args: [id, address] },
       { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'premiumViewers', args: [id] },
     ]),
+    batchSize: 16_384, // calldata bytes per multicall: about 25 options per RPC request instead of 2
     query: { enabled: n > 0 && !!address, refetchInterval: 12_000 },
   });
 
@@ -247,9 +252,16 @@ export function OptionBook() {
           )}
         </div>
       )}
-      {rows.map((r) => (
+      {rows.slice(0, shown).map((r) => (
         <OptionRow key={r.id.toString()} {...r} />
       ))}
+      {rows.length > shown && (
+        <div className="book-more">
+          <button className="btn btn-outline btn-sm" onClick={() => setShown(shown + PAGE)}>
+            Show {Math.min(PAGE, rows.length - shown)} older of {rows.length - shown}
+          </button>
+        </div>
+      )}
       <TxStatus state={settleTx.state} />
     </div>
   );
@@ -270,6 +282,7 @@ function OptionRow({
   const { address } = useAccount();
   const permit = usePermit();
   const tx = useTx();
+  const busy = tx.state.status === 'pending';
   const publicDecrypt = useDecryptPublicValues();
   const disclosedTerms = useDecryptPublicValues();
   const sendQuote = useConfidentialTransferAndCall({ address: ADDR.cUSDC });
@@ -421,6 +434,7 @@ function OptionRow({
     } catch (e) {
       return setBidError(errorMessage(e));
     }
+    if (amount === 0n) return setBidError('Enter a bid above zero.');
     if (lacks(amount, balQuote.data)) {
       return setBidError(`You have ${formatUnits6(balQuote.data)} cUSDC shielded. Shield more to bid this much.`);
     }
@@ -585,7 +599,9 @@ function OptionRow({
           )}
           {nextAction && <span className="next-action">→ {nextAction}</span>}
         </div>
-        <div className="row-toggle">{open ? '−' : '+'}</div>
+        <button className="row-toggle" aria-expanded={open} aria-label={`Details of option ${id}`}>
+          {open ? '−' : '+'}
+        </button>
       </div>
 
       {open && (
@@ -676,7 +692,7 @@ function OptionRow({
             )}
           </div>
 
-          <div className="detail-actions">
+          <fieldset className="detail-actions" disabled={busy}>
             {canSeeTerms && !reveal && (
               <button className="btn btn-outline btn-sm" onClick={doReveal} disabled={permit.isGranting}>
                 Decrypt terms
@@ -873,7 +889,7 @@ function OptionRow({
                 Settle
               </button>
             )}
-          </div>
+          </fieldset>
           {(status === 'Auction' ||
             status === 'Awarding' ||
             status === 'Pending' ||

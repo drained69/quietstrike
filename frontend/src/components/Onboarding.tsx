@@ -1,14 +1,18 @@
-import {
-  useConfidentialBalance,
-  useConfidentialIsOperator,
-  useConfidentialSetOperator,
-  useShield,
-} from '@zama-fhe/react-sdk';
+import { useConfidentialIsOperator, useConfidentialSetOperator, useShield } from '@zama-fhe/react-sdk';
 import { type ReactNode, useState } from 'react';
 import { type Address, formatEther, parseUnits } from 'viem';
-import { useAccount, useBalance, useReadContract } from 'wagmi';
+import { useAccount, useBalance, usePublicClient, useReadContract } from 'wagmi';
 import { IS_LOCAL } from '../lib/config';
-import { ADDR, DEMO_ABI, FAUCET_ABI, FAUCET_KIND, HAS_DEMO, MINT_ABI } from '../lib/deployment';
+import {
+  ADDR,
+  DEMO_ABI,
+  FAUCET_ABI,
+  FAUCET_KIND,
+  HANDLE_ABI,
+  HAS_DEMO,
+  MINT_ABI,
+  OPTIONS_ABI,
+} from '../lib/deployment';
 import { useTx } from '../lib/useTx';
 import { usePermit } from './Desk';
 import { TxStatus } from './TxStatus';
@@ -20,6 +24,12 @@ const DISMISS_KEY = 'quietstrike:ready-dismissed';
 const SHIELD_BTC = '1';
 const SHIELD_USDC = '20000';
 
+/** Joining an auction with less time than this left risks missing it: encrypting and sending a bid takes a while. */
+const MIN_BID_SECS = 90;
+
+const AUCTION_STATUS = 6; // ConfidentialOptions.Status.Auction
+const isSet = (h: unknown) => !!h && !/^0x0+$/.test(h as string);
+
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 
 /**
@@ -30,6 +40,7 @@ export function Onboarding() {
   const { address } = useAccount();
   const permit = usePermit();
   const tx = useTx();
+  const client = usePublicClient();
   const [copied, setCopied] = useState(false);
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(DISMISS_KEY) === '1');
 
@@ -37,8 +48,11 @@ export function Onboarding() {
   const read = { abi: FAUCET_ABI, functionName: 'balanceOf', args: [address as Address] } as const;
   const btc = useReadContract({ ...read, address: ADDR.mBTC });
   const usdc = useReadContract({ ...read, address: ADDR.mUSDC });
-  const cBtc = useConfidentialBalance({ address: ADDR.cBTC, account: address }, { enabled: permit.hasPermit });
-  const cUsdc = useConfidentialBalance({ address: ADDR.cUSDC, account: address }, { enabled: permit.hasPermit });
+  // Whether each token was ever shielded. Read from the ciphertext handle, so it needs no permit and stays true
+  // after the balance is spent.
+  const handle = { abi: HANDLE_ABI, functionName: 'confidentialBalanceOf', args: [address as Address] } as const;
+  const cBtc = useReadContract({ ...handle, address: ADDR.cBTC });
+  const cUsdc = useReadContract({ ...handle, address: ADDR.cUSDC });
   const opBtc = useConfidentialIsOperator({ address: ADDR.cBTC, spender: ADDR.options, holder: address });
   const opUsdc = useConfidentialIsOperator({ address: ADDR.cUSDC, spender: ADDR.options, holder: address });
   const shieldBtc = useShield({ address: ADDR.cBTC });
@@ -48,10 +62,12 @@ export function Onboarding() {
 
   const pubBtc = (btc.data as bigint | undefined) ?? 0n;
   const pubUsdc = (usdc.data as bigint | undefined) ?? 0n;
-  const shielded = (cBtc.data ?? 0n) > 0n || (cUsdc.data ?? 0n) > 0n;
+  const hasBtc = isSet(cBtc.data);
+  const hasUsdc = isSet(cUsdc.data);
+  const shielded = hasBtc && hasUsdc;
 
   const hasGas = (gas.data?.value ?? 0n) > 0n;
-  const hasTokens = pubBtc > 0n || pubUsdc > 0n || shielded;
+  const hasTokens = (pubBtc > 0n || hasBtc) && (pubUsdc > 0n || hasUsdc);
   const approved = !!opBtc.data && !!opUsdc.data;
   const busy = tx.state.status === 'pending';
 
@@ -73,8 +89,9 @@ export function Onboarding() {
 
   const getTokens = async () => {
     try {
-      await faucet(ADDR.mBTC, FAUCET_KIND.mBTC, 8, 'mBTC');
-      await faucet(ADDR.mUSDC, FAUCET_KIND.mUSDC, 6, 'USDC');
+      // Only what is missing, so a half-finished first try can be completed without hitting the faucet cooldown.
+      if (pubBtc === 0n && !hasBtc) await faucet(ADDR.mBTC, FAUCET_KIND.mBTC, 8, 'mBTC');
+      if (pubUsdc === 0n && !hasUsdc) await faucet(ADDR.mUSDC, FAUCET_KIND.mUSDC, 6, 'USDC');
     } catch {
       /* shown by TxStatus */
     }
@@ -82,8 +99,8 @@ export function Onboarding() {
 
   const shield = async () => {
     try {
-      const b = min(pubBtc, parseUnits(SHIELD_BTC, 8));
-      const u = min(pubUsdc, parseUnits(SHIELD_USDC, 6));
+      const b = hasBtc ? 0n : min(pubBtc, parseUnits(SHIELD_BTC, 8));
+      const u = hasUsdc ? 0n : min(pubUsdc, parseUnits(SHIELD_USDC, 6));
       if (b > 0n) await tx.run('Shield mBTC → cBTC', () => shieldBtc.mutateAsync({ amount: b }), { refresh: true });
       if (u > 0n) await tx.run('Shield USDC → cUSDC', () => shieldUsdc.mutateAsync({ amount: u }), { refresh: true });
       await Promise.all([btc.refetch(), usdc.refetch()]);
@@ -108,9 +125,32 @@ export function Onboarding() {
     }
   };
 
+  /** The demo maker adds you to its open auction. If that one is about to close, wait for it to end, so the request
+   *  starts a fresh one instead of spending your 10-minute cooldown on an auction you cannot bid in. */
+  const waitOutClosingAuction = async () => {
+    const id = (await client!.readContract({
+      address: ADDR.demo!,
+      abi: DEMO_ABI,
+      functionName: 'currentAuction',
+    })) as bigint;
+    if (id === 0n) return;
+    const read = { address: ADDR.options, abi: OPTIONS_ABI, args: [id] } as const;
+    const [o, a, block] = await Promise.all([
+      client!.readContract({ ...read, functionName: 'getOption' }) as Promise<{ status: number }>,
+      client!.readContract({ ...read, functionName: 'getAuction' }) as Promise<{ biddingEnd: bigint }>,
+      client!.getBlock(),
+    ]);
+    const left = Number(a.biddingEnd - block.timestamp);
+    if (o.status !== AUCTION_STATUS || left <= 0 || left >= MIN_BID_SECS) return;
+    await tx.run(`An auction is closing. Yours starts in about ${left} seconds`, async () => {
+      while ((await client!.getBlock()).timestamp < a.biddingEnd) await new Promise((r) => setTimeout(r, 2_000));
+    });
+  };
+
   /** Ask the on-chain demo maker for an option or an auction invite, then jump to the book. */
   const demo = (fn: 'requestOption' | 'requestAuction') => async () => {
     try {
+      if (fn === 'requestAuction') await waitOutClosingAuction();
       await tx.send(fn === 'requestOption' ? 'Demo maker writes you a call' : 'Join the demo sealed-bid auction', {
         address: ADDR.demo!,
         abi: DEMO_ABI,
@@ -188,7 +228,15 @@ export function Onboarding() {
     },
   ];
 
-  const loading = gas.isLoading || opBtc.isLoading || opUsdc.isLoading || permit.isLoading;
+  const loading =
+    gas.isLoading ||
+    btc.isLoading ||
+    usdc.isLoading ||
+    cBtc.isLoading ||
+    cUsdc.isLoading ||
+    opBtc.isLoading ||
+    opUsdc.isLoading ||
+    permit.isLoading;
   if (loading) return null;
   const doneCount = steps.filter((s) => s.done).length;
   const next = steps.findIndex((s) => !s.done);

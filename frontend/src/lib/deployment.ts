@@ -40,6 +40,8 @@ export const ACTION_BUY = 1;
 export const ACTION_BID = 2;
 
 export const MINT_ABI = parseAbi(['function mint(address to, uint256 amount)']);
+/** The raw balance ciphertext: zero until the account first receives the token, readable without a permit. */
+export const HANDLE_ABI = parseAbi(['function confidentialBalanceOf(address account) view returns (bytes32)']);
 /** ERC7984ObserverAccess, on our cBTC wrapper. */
 export const OBSERVER_ABI = parseAbi([
   'function observer(address account) view returns (address)',

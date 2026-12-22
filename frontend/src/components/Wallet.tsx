@@ -262,7 +262,7 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
           )}
         </div>
       </div>
-      <div className="token-actions">
+      <fieldset className="token-actions" disabled={tx.state.status === 'pending'}>
         <button className="btn btn-outline btn-sm" onClick={faucet}>
           Faucet
         </button>
@@ -297,7 +297,7 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
             Approve desk
           </button>
         )}
-      </div>
+      </fieldset>
       <TxStatus state={tx.state} />
     </div>
   );

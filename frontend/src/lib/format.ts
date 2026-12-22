@@ -1,3 +1,5 @@
+import { BaseError, ContractFunctionRevertedError } from 'viem';
+
 /** Every confidential token here uses 6 decimals (ERC-7984 wrappers cap at 6). */
 export const DECIMALS = 6;
 const SCALE = 10n ** BigInt(DECIMALS);
@@ -10,7 +12,7 @@ export function parseUnits6(input: string): bigint {
   return BigInt(whole || '0') * SCALE + BigInt(frac.padEnd(DECIMALS, '0') || '0');
 }
 
-export function formatUnits6(value: bigint | undefined, maxFrac = 4): string {
+export function formatUnits6(value: bigint | undefined, maxFrac = DECIMALS): string {
   if (value === undefined) return '—';
   const whole = value / SCALE;
   const frac = (value % SCALE).toString().padStart(DECIMALS, '0').slice(0, maxFrac).replace(/0+$/, '');
@@ -30,8 +32,49 @@ export function formatExpiry(ts: bigint): string {
   });
 }
 
+/** What each contract error means for the person who hit it. */
+const CONTRACT_ERRORS: Record<string, string> = {
+  AlreadyBid: 'You already placed a bid in this auction. Each wallet gets one.',
+  AuctionNotSettled: 'The auction is not finished yet. Bids can be withdrawn after the winner is revealed.',
+  BiddingClosed: 'Bidding has already closed.',
+  BiddingOpen: 'Bidding is still open. Wait for the window to end.',
+  Expired: 'This option has expired.',
+  InvalidAddress: "That address can't be used here: pick another wallet, not the writer or the contract.",
+  InvalidExpiry: 'The end time must be in the future, and an auction must close before the option expires.',
+  InvalidStatus: 'Someone already moved this option to its next stage. The book will refresh in a moment.',
+  NoBid: 'This wallet has no bid to withdraw.',
+  NotApprovedTaker: 'This wallet is not approved for this offer.',
+  NotExpired: 'This option has not expired yet.',
+  NotHolder: 'Only the current holder can do this.',
+  NotParty: 'Only the writer or the holder can do this.',
+  NotWriter: 'Only the writer can do this.',
+  TermsAlreadyShared: 'Someone can already read this premium, so it cannot be a secret auction reserve.',
+};
+
+const waitText = (until: unknown) => {
+  const mins = Math.ceil((Number(until) - Date.now() / 1000) / 60);
+  return mins > 1 ? `Try again in about ${mins} minutes.` : 'Try again in about a minute.';
+};
+
+/** The decoded contract error behind a failed call, if there is one. */
+export function revertError(e: unknown): ContractFunctionRevertedError | undefined {
+  const found = e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError) : null;
+  return found instanceof ContractFunctionRevertedError ? found : undefined;
+}
+
 export function errorMessage(e: unknown): string {
   if (!e) return '';
+  const revert = revertError(e)?.data;
+  if (revert) {
+    if (revert.errorName === 'Cooldown') {
+      return `The demo maker serves each wallet once every 10 minutes. ${waitText(revert.args?.[0])}`;
+    }
+    if (revert.errorName === 'FaucetCooldown') {
+      return `This faucet serves each wallet once an hour. ${waitText(revert.args?.[0])}`;
+    }
+    const text = CONTRACT_ERRORS[revert.errorName];
+    if (text) return text;
+  }
   const err = e as { shortMessage?: string; message?: string };
   const msg = (err.shortMessage ?? err.message ?? String(e)).split('\n')[0];
   // Zama ACL refusals quote full handles and addresses; say what it means instead.
@@ -42,11 +85,6 @@ export function errorMessage(e: unknown): string {
   if (/insufficient funds|exceeds the balance of the account/i.test(msg)) {
     return 'Not enough tBNB for gas. Get some from the BNB Chain testnet faucet.';
   }
-  if (/Cooldown/.test(msg)) return 'The demo maker serves each wallet once every 10 minutes. Try again shortly.';
-  if (/TermsAlreadyShared/.test(msg)) {
-    return 'Someone can already read this premium, so it cannot be a secret auction reserve.';
-  }
-  if (/NotApprovedTaker/.test(msg)) return 'This wallet is not approved for this offer.';
   if (/fetch failed|failed to fetch|network ?error|timeout|took too long/i.test(msg)) {
     return 'Network hiccup reaching BSC testnet or the Zama relayer. Try again in a moment.';
   }

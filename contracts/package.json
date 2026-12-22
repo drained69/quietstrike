@@ -1,14 +1,14 @@
 {
   "name": "confidential-options-contracts",
   "version": "0.0.0",
-  "description": "Hardhat v3 based template for developing FHEVM Solidity smart contracts",
+  "description": "Quietstrike: confidential, physically settled options on BNB Chain with Zama FHE",
   "private": true,
   "license": "BSD-3-Clause-Clear",
   "type": "module",
-  "homepage": "https://github.com/zama-ai/fhevm-hardhat-template",
+  "homepage": "https://quietstrike.vercel.app",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/zama-ai/fhevm-hardhat-template.git"
+    "url": "git+https://github.com/drained69/quietstrike.git"
   },
   "keywords": [
     "fhevm",
@@ -31,7 +31,7 @@
   "scripts": {
     "build:ts": "tsc --project tsconfig.json --noEmit",
     "chain": "hardhat node --network hardhatMainnet",
-    "clean": "rimraf ./artifacts ./cache ./coverage ./dist ./ignition/deployments ./*.tsbuildinfo",
+    "clean": "rimraf ./artifacts ./cache ./coverage ./dist ./ignition/deployments/chain-31337 ./*.tsbuildinfo",
     "compile": "hardhat build",
     "deploy:localhost": "hardhat ignition deploy --network localhost ignition/modules/ConfidentialOptions.ts",
     "lint": "npm run lint:ts && npm run prettier:check",

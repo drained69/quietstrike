@@ -105,7 +105,7 @@ function Delegate() {
         value={to}
         onChange={(e) => setTo(e.target.value.trim())}
       />
-      <div className="access-row">
+      <fieldset className="access-row" disabled={tx.state.status === 'pending'}>
         <div className="seg">
           {[7, 30, 90].map((n) => (
             <button key={n} className={days === n ? 'on' : ''} onClick={() => setDays(n)}>
@@ -121,7 +121,7 @@ function Delegate() {
             Revoke
           </button>
         )}
-      </div>
+      </fieldset>
       {delegate && status.data && (
         <div className="mono small muted">
           {active
@@ -162,6 +162,7 @@ function DelegateView() {
       functionName: 'getOption',
       args: [id],
     })),
+    batchSize: 16_384,
     query: { enabled: !!delegator && n > 0 },
   });
   const book = ids
@@ -183,6 +184,7 @@ function DelegateView() {
   const val = (h: Hex) => decrypt.data?.[h] as bigint | undefined;
   const kind = (h: Hex) => {
     const x = decrypt.data?.[h] as unknown;
+    if (x === undefined) return '••••'; // not decrypted yet, e.g. right after another address was typed
     return x === true || x === 1n || x === 'true' ? 'CALL' : 'PUT';
   };
   return (
@@ -193,7 +195,10 @@ function DelegateView() {
         className="input mono"
         placeholder="0x… delegator"
         value={from}
-        onChange={(e) => setFrom(e.target.value.trim())}
+        onChange={(e) => {
+          setFrom(e.target.value.trim());
+          decrypt.reset(); // never show one wallet's result under another
+        }}
       />
       <div className="access-row">
         <button
@@ -257,7 +262,7 @@ function Observer() {
         value={to}
         onChange={(e) => setTo(e.target.value.trim())}
       />
-      <div className="access-row">
+      <fieldset className="access-row" disabled={tx.state.status === 'pending'}>
         <button className="btn btn-dark btn-sm" disabled={!isAddress(to)} onClick={() => set(getAddress(to))}>
           Set observer
         </button>
@@ -266,7 +271,7 @@ function Observer() {
             Remove {shortAddr(obs)}
           </button>
         )}
-      </div>
+      </fieldset>
       <TxStatus state={tx.state} />
     </div>
   );

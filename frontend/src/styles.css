@@ -731,7 +731,22 @@ main {
   color: var(--muted);
   margin-left: 8px;
 }
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.book-more {
+  padding: 16px;
+  text-align: center;
+}
 .row-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
   font-family: var(--mono);
   color: var(--muted);
   text-align: right;

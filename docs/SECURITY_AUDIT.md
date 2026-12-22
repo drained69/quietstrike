@@ -24,7 +24,14 @@ Contracts 0.5.3, OpenZeppelin Contracts 5.6.
 | L-04        | "Settle N expired" could build a transaction over the gas cap        | Low           | Fixed                          |
 | I-04        | UI used a cached balance after the permit was locked                 | Informational | Fixed                          |
 | I-05        | A failed public "funded" check never retried                         | Informational | Fixed                          |
-| A-01 … A-09 | Design trade-offs and platform limits                                | —             | Acknowledged, documented below |
+| I-06        | Contract errors reached users without their reason                   | Informational | Fixed                          |
+| I-07        | A fast double click could send a transaction twice                   | Informational | Fixed                          |
+| I-08        | The write form accepted terms the contract can never fund            | Informational | Fixed                          |
+| I-09        | Setup could get stuck with only one of the two test tokens           | Informational | Fixed                          |
+| I-10        | A demo auction could be joined too late to bid                       | Informational | Fixed                          |
+| I-11        | The delegated view could show an undecrypted option as a put         | Informational | Fixed                          |
+| I-12        | The option book did not scale with the number of options             | Informational | Fixed                          |
+| A-01 … A-11 | Design trade-offs and platform limits                                | —             | Acknowledged, documented below |
 
 No Critical, High or Medium issues were found; four Low issues were fixed. The core money paths (escrow, purchase, exercise, refunds,
 settlement, Vickrey pricing) hold under every scenario reviewed, including ERC-7984's silent-zero transfers.
@@ -128,6 +135,26 @@ asking the user to sign the permit. Balance checks now only use a balance the wa
 If the relayer request for an offer's public funded bit failed, the row showed "checking…" indefinitely and the Buy
 button stayed visible. The row now says "check failed" with a retry link.
 
+### Second pass: application findings (all fixed)
+
+A second full read of the contracts found no new issue that puts funds at risk. The same pass over the frontend found seven
+Informational issues. The fixes were tested in the browser on BSC testnet unless noted.
+
+- **I-06.** The app looked for contract error names in text that does not contain them, so users saw only "reverted". Errors are
+  now decoded and explained. Calls are also simulated first, so a call that would revert costs no gas.
+- **I-07.** Buttons stayed active while a transaction was pending. A second payment would have been rejected or refunded, but a
+  shield or faucet mint could run twice. Controls now lock, and a synchronous guard blocks a second click.
+- **I-08.** Zero, out-of-range or dust terms passed the form and produced an offer that can never be funded. The form now checks
+  the contract's own limits, and refuses the writer's own address as buyer.
+- **I-09.** Setup counted as complete with either token, and a retry hit the first faucet's cooldown. Each token is now tracked
+  separately, and only what is missing is requested.
+- **I-10.** Joining an auction seconds before it closed spent the 10-minute cooldown on an auction the user could not bid in.
+  With under 90 seconds left, the app waits for it to end and then starts a new one.
+- **I-11.** After typing another delegator address, earlier results could be shown against the new wallet's options, with an
+  unknown type shown as a put. Results are now cleared, and an unknown type shows as hidden.
+- **I-12.** The book rendered every option and split its reads into many small RPC requests. It now shows 20 at a time and
+  batches reads. Checked by type-check and build; paging has not been exercised with more than 20 options.
+
 ## Acknowledged design trade-offs
 
 | ID   | Topic                                                 | Notes                                                                                                                                                                                                                                                                        |
@@ -141,6 +168,8 @@ button stayed visible. The row now says "check failed" with a retry link.
 | A-07 | Metadata                                              | Addresses, token pair, expiry, lifecycle stage and timing are public.                                                                                                                                                                                                        |
 | A-08 | One auction per offer                                 | A failed auction returns the offer to `Open`. It can then be sold by RFQ, or cancelled and rewritten.                                                                                                                                                                        |
 | A-09 | Collateral returns need a transaction                 | After expiry anyone can call `settle` or `settleExpired(ids)` (batch, skips ineligible ids). There is no on-chain scheduler; a keeper or the UI's "Settle N expired" button triggers it.                                                                                     |
+| A-10 | Shill bidding                                         | A writer can invite a wallet they control and bid to raise the second price. They cannot see other bids, and risk winning their own option. This is inherent to seller-invited Vickrey auctions.                                                                             |
+| A-11 | Base tokens with fewer than 6 decimals                | `MAX_SIZE` and `MAX_STRIKE` keep the notional inside `uint64` for 6 or more decimals. The constructor does not enforce that minimum. The deployed pair uses 6; a future deployment must not use fewer.                                                                       |
 
 ## New code reviewed in this pass
 
