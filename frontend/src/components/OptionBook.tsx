@@ -240,11 +240,11 @@ export function OptionBook() {
       {rows.length === 0 && (
         <div className="book-empty muted">
           {n === 0 ? (
-            'No options written yet. Write the first one above.'
+            'No options written yet. Write the first one in the Write tab.'
           ) : (
             <>
-              Nothing for this wallet yet. Write an option above, or send your address to a writer so they can offer you
-              one.{' '}
+              Nothing for this wallet yet. <a href="#start">Get a demo call</a>, <a href="#write">write an option</a>,
+              or send your address to a writer so they can offer you one.{' '}
               <button className="btn-link" onClick={() => setFilter('all')}>
                 Browse everything on-chain
               </button>
@@ -252,8 +252,9 @@ export function OptionBook() {
           )}
         </div>
       )}
-      {rows.slice(0, shown).map((r) => (
-        <OptionRow key={r.id.toString()} {...r} />
+      {rows.slice(0, shown).map((r, i) => (
+        // The newest of your own options starts open, so its next button is on screen.
+        <OptionRow key={r.id.toString()} {...r} startOpen={i === 0 && filter === 'mine'} />
       ))}
       {rows.length > shown && (
         <div className="book-more">
@@ -278,7 +279,8 @@ function OptionRow({
   bidHandle,
   invited,
   premiumViewers,
-}: Row) {
+  startOpen,
+}: Row & { startOpen: boolean }) {
   const { address } = useAccount();
   const permit = usePermit();
   const tx = useTx();
@@ -289,7 +291,7 @@ function OptionRow({
   const baseOp = useConfidentialIsOperator({ address: ADDR.cBTC, spender: ADDR.options, holder: address });
   const quoteOp = useConfidentialIsOperator({ address: ADDR.cUSDC, spender: ADDR.options, holder: address });
   const deskApproved = baseOp.data === true && quoteOp.data === true;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [reveal, setReveal] = useState(false);
   const [shareTo, setShareTo] = useState('');
   const [bidAmount, setBidAmount] = useState('');
@@ -836,7 +838,7 @@ function OptionRow({
                     exerciseCost === undefined
                       ? 'Decrypt the terms first'
                       : !deskApproved
-                        ? 'Approve the desk on both cBTC and cUSDC in the wallet panel'
+                        ? 'Approve the desk on both cBTC and cUSDC in the Wallet tab'
                         : shortExercise
                           ? `Shield at least ${formatUnits6(exerciseCost)} ${payUnit} first`
                           : undefined

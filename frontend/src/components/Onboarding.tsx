@@ -18,7 +18,6 @@ import { usePermit } from './Desk';
 import { TxStatus } from './TxStatus';
 
 const FAUCET_URL = 'https://www.bnbchain.org/en/testnet-faucet';
-const DISMISS_KEY = 'quietstrike:ready-dismissed';
 
 /** What a first shield moves: enough to write a 0.1 cBTC call and pay a few premiums. */
 const SHIELD_BTC = '1';
@@ -34,15 +33,15 @@ const min = (a: bigint, b: bigint) => (a < b ? a : b);
 
 /**
  * The guided path through the desk. Before setup: five steps, each with its own button, in the order they must
- * happen. After setup: the three things a user can do next.
+ * happen. After setup: the three things a user can do next. `compact` is a one-line reminder for the other tabs,
+ * shown only while setup is unfinished.
  */
-export function Onboarding() {
+export function Onboarding({ compact }: { compact: boolean }) {
   const { address } = useAccount();
   const permit = usePermit();
   const tx = useTx();
   const client = usePublicClient();
   const [copied, setCopied] = useState(false);
-  const [dismissed, setDismissed] = useState(() => localStorage.getItem(DISMISS_KEY) === '1');
 
   const gas = useBalance({ address, query: { refetchInterval: 15_000 } });
   const read = { abi: FAUCET_ABI, functionName: 'balanceOf', args: [address as Address] } as const;
@@ -156,7 +155,7 @@ export function Onboarding() {
         abi: DEMO_ABI,
         functionName: fn,
       });
-      document.getElementById('book')?.scrollIntoView({ behavior: 'smooth' });
+      window.location.hash = 'book';
     } catch {
       /* shown by TxStatus */
     }
@@ -237,25 +236,33 @@ export function Onboarding() {
     opBtc.isLoading ||
     opUsdc.isLoading ||
     permit.isLoading;
-  if (loading) return null;
+  if (loading) return compact ? null : <div className="onboarding muted small">Checking your wallet…</div>;
   const doneCount = steps.filter((s) => s.done).length;
   const next = steps.findIndex((s) => !s.done);
 
+  if (compact) {
+    if (next === -1) return null;
+    return (
+      <a className="setup-strip" href="#start">
+        <span>
+          <b>
+            Setup {doneCount} of {steps.length}
+          </b>{' '}
+          · next: {steps[next].title.toLowerCase()}
+        </span>
+        <span>Continue →</span>
+      </a>
+    );
+  }
+
   if (next === -1) {
-    if (dismissed) return null;
     return (
       <div className="onboarding ready">
         <div className="onboarding-head">
           <h3 className="mono-title">You're set. What next?</h3>
-          <button
-            className="btn-link small muted"
-            onClick={() => {
-              localStorage.setItem(DISMISS_KEY, '1');
-              setDismissed(true);
-            }}
-          >
-            Hide
-          </button>
+          <a className="btn-link small muted" href="/docs" target="_blank" rel="noreferrer">
+            Read the docs
+          </a>
         </div>
         {HAS_DEMO && (
           <div className="demo-strip">

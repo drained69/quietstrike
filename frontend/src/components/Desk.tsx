@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useGrantPermit, useHasPermit, useRevokePermits } from '@zama-fhe/react-sdk';
-import { type ReactNode, createContext, useContext } from 'react';
+import { type ReactNode, createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 import { useAccount } from 'wagmi';
 import { APP_CHAIN } from '../lib/config';
 import { DECRYPT_CONTRACTS, IS_DEPLOYED, HAS_DEMO } from '../lib/deployment';
@@ -45,14 +45,62 @@ export function usePermit(): Permit {
   return permit;
 }
 
+const TABS = [
+  ['start', 'Start'],
+  ['write', 'Write'],
+  ['book', 'Option book'],
+  ['wallet', 'Wallet'],
+  ['access', 'Access'],
+] as const;
+
+const onHash = (cb: () => void) => {
+  window.addEventListener('hashchange', cb);
+  return () => window.removeEventListener('hashchange', cb);
+};
+
+/** The open tab lives in the URL (/app#book), so links, reload and the back button all work. */
+function useTab() {
+  const hash = useSyncExternalStore(onHash, () => window.location.hash.slice(1));
+  return TABS.find(([id]) => id === hash)?.[0] ?? 'start';
+}
+
+function Tabs() {
+  const tab = useTab();
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' }); // not returned: newer browsers give back a promise
+  }, [tab]);
+  // Every panel stays mounted: switching tabs never loses typed values or a running transaction.
+  return (
+    <>
+      <nav className="tabs" aria-label="App sections">
+        {TABS.map(([id, label]) => (
+          <a key={id} href={`#${id}`} className={id === tab ? 'on' : ''} aria-current={id === tab ? 'page' : undefined}>
+            {label}
+          </a>
+        ))}
+      </nav>
+      <Onboarding compact={tab !== 'start'} />
+      <div className="tab-narrow" hidden={tab !== 'write'}>
+        <WriteOption />
+      </div>
+      <div hidden={tab !== 'book'}>
+        <OptionBook />
+      </div>
+      <div className="tab-narrow" hidden={tab !== 'wallet'}>
+        <Wallet />
+      </div>
+      <div hidden={tab !== 'access'}>
+        <AccessPanel />
+      </div>
+    </>
+  );
+}
+
 export function Desk() {
   const { isConnected, address, chainId } = useAccount();
 
   return (
-    <section className="section" id="desk">
-      <span className="chip">Desk</span>
-      <h2 className="h2">Write, sell and exercise in the dark.</h2>
-
+    <section className="app">
       {!IS_DEPLOYED && (
         <div className="notice">
           <span className="dot dot-amber" /> Contracts are not deployed yet. Run <code>npm run deploy:bsc</code> and{' '}
@@ -62,37 +110,28 @@ export function Desk() {
 
       {!isConnected ? (
         <div className="empty-state">
-          <p>Connect a wallet on BSC testnet to get test tokens, write options and trade.</p>
+          <h1 className="h2">Trade confidential options</h1>
+          <p>Connect a wallet on BSC testnet to begin. Everything here is free.</p>
           <ConnectButton size="lg" />
           <ol className="preview-steps small">
-            <li>Get free tBNB for gas and test cBTC / cUSDC from the built-in faucets</li>
-            <li>Shield tokens into confidential balances and approve the desk</li>
-            <li>Write a call or put, or buy one offered to you. Terms stay encrypted end to end</li>
+            <li>Five guided setup steps: gas, test tokens, one signature, shield, approve</li>
+            {HAS_DEMO && <li>Get a demo call from the on-chain market maker. No second wallet needed</li>}
+            <li>Buy it, exercise it, or write your own option</li>
           </ol>
-          {HAS_DEMO && (
-            <p className="small solo-note">
-              One wallet is enough: an on-chain demo market maker writes options for you to buy, and runs sealed-bid
-              auctions you can win. About 3 minutes, start to finish.
-            </p>
-          )}
+          <p className="small gate-docs">
+            New here? Read the <a href="/docs#quick-start">quick start</a>.
+          </p>
         </div>
       ) : chainId !== APP_CHAIN.id ? (
         <div className="empty-state">
+          <h1 className="h2">One more click</h1>
           <p>Your wallet is on another network. Quietstrike runs on {APP_CHAIN.name}.</p>
           <ConnectButton size="lg" />
         </div>
       ) : (
         // Keyed by account: switching wallets resets every panel's typed inputs and transaction status.
         <PermitProvider key={address}>
-          <div className="desk-body">
-            <Onboarding />
-            <div className="desk-grid">
-              <Wallet />
-              <WriteOption />
-            </div>
-            <OptionBook />
-            <AccessPanel />
-          </div>
+          <Tabs />
         </PermitProvider>
       )}
     </section>

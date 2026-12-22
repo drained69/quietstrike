@@ -8,7 +8,8 @@ Settlement is a physical token swap, so the protocol needs no price oracle.
 
 |                      |                                                                                                         |
 | -------------------- | ------------------------------------------------------------------------------------------------------- |
-| **Live application** | https://quietstrike.vercel.app                                                                          |
+| **Live application** | https://quietstrike.vercel.app/app                                                                      |
+| **Documentation**    | https://quietstrike.vercel.app/docs                                                                     |
 | **Network**          | BSC testnet (chain 97), on the Zama Protocol                                                            |
 | **Submission**       | BNB Privacy Hackathon, Zama track: Confidential Onchain Finance                                         |
 | **Status**           | Working testnet release, source-verified contracts, 38 passing contract tests, internal security review |
@@ -289,7 +290,7 @@ and [mBTC](https://sourcify.dev/server/repo-ui/97/0x6cD2C356fb51ACAc258652E37979
 
 ### One wallet, about five minutes
 
-1. Open https://quietstrike.vercel.app, connect, and complete **Get set up**: gas, test tokens, decryption permit, shielding
+1. Open https://quietstrike.vercel.app/app, connect, and on the **Start** tab complete **Get set up**: gas, test tokens, decryption permit, shielding
    and desk approval.
 2. Select **Get a demo call**. The demo maker writes you a call on 0.01 cBTC, which appears in the option book as funded.
 3. Select **Buy**, then **Confirm purchase**, then **Exercise**. Your encrypted position totals update at each stage.
@@ -303,7 +304,7 @@ The demo maker serves each wallet one call and one auction every 10 minutes.
 1. **Writer:** complete the setup, then write a covered call and enter the buyer's address.
 2. **Buyer:** complete the setup. The offer appears with its terms decrypted. Select **Buy**, then **Confirm purchase**.
 3. **Buyer:** select **Exercise**. A third wallet that views the same option sees only ciphertext handles.
-4. **Writer:** under **Access & audit**, delegate read access to a third wallet, which can then read the writer's book.
+4. **Writer:** on the **Access** tab, delegate read access to a third wallet, which can then read the writer's book.
 5. **Auction:** write an option with no buyer address, start a sealed-bid auction, then invite two bidders. The higher bidder
    wins and pays the lower bid; the other withdraws.
 6. **After expiry:** settle the option. Both parties can then select **Disclose terms** to publish them.

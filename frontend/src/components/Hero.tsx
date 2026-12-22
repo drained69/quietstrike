@@ -13,8 +13,8 @@ export function Hero() {
         physical swap that either fully happens or fully refunds.
       </p>
       <div className="hero-cta">
-        <a className="btn btn-dark btn-lg" href="#desk">
-          Open the desk
+        <a className="btn btn-dark btn-lg" href="/app">
+          Launch app
         </a>
         <a className="btn btn-outline btn-lg" href="#privacy">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden>

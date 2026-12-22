@@ -250,14 +250,14 @@ export function WriteOption() {
       </p>
       {short && (
         <p className="error small">
-          Not enough shielded {isCall ? 'cBTC' : 'cUSDC'} for this escrow. Shield more in the wallet panel, or lower the
+          Not enough shielded {isCall ? 'cBTC' : 'cUSDC'} for this escrow. Shield more in the Wallet tab, or lower the
           size{isCall ? '' : ' or strike'}. An unfunded option can never be sold.
         </p>
       )}
       {formError && <p className="error small">{formError}</p>}
       {needsApproval && (
         <p className="muted small">
-          Approve the desk on both cBTC and cUSDC in the wallet panel first. Every option escrows both tokens, one leg
+          Approve the desk on both cBTC and cUSDC in the Wallet tab first. Every option escrows both tokens, one leg
           being an encrypted zero, so a call and a put look identical.
         </p>
       )}
@@ -269,6 +269,11 @@ export function WriteOption() {
         Encrypt & write option
       </button>
       <TxStatus state={tx.state} />
+      {tx.state.status === 'done' && tx.state.label?.startsWith('Write') && (
+        <a className="btn btn-outline btn-block" href="#book">
+          See it in the option book →
+        </a>
+      )}
     </div>
   );
 }

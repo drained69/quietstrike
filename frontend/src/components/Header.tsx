@@ -4,7 +4,7 @@ import { shortAddr } from '../lib/format';
 
 export function Logo() {
   return (
-    <a href="#top" className="logo">
+    <a href="/" className="logo">
       <img src="/mark.svg" alt="" width={26} height={26} />
       <span>quietstrike</span>
     </a>
@@ -21,6 +21,14 @@ export function ConnectButton({ size }: { size?: 'lg' }) {
   if (!isConnected) {
     const injected = connectors[0];
     if (typeof window !== 'undefined' && !(window as { ethereum?: unknown }).ethereum) {
+      // Phone browsers have no wallet extension: open this page inside the MetaMask app instead.
+      if (/Android|iPhone|iPad/i.test(navigator.userAgent)) {
+        return (
+          <a className={cls} href={`https://metamask.app.link/dapp/${window.location.host}/app`}>
+            Open in MetaMask
+          </a>
+        );
+      }
       return (
         <a className={cls} href="https://metamask.io/download/" target="_blank" rel="noreferrer">
           Install MetaMask
@@ -36,7 +44,7 @@ export function ConnectButton({ size }: { size?: 'lg' }) {
   if (chainId !== APP_CHAIN.id) {
     return (
       <button className={cls} onClick={() => switchChain({ chainId: APP_CHAIN.id })}>
-        Switch to {APP_CHAIN.name}
+        {size === 'lg' ? `Switch to ${APP_CHAIN.name}` : 'Switch network'}
       </button>
     );
   }
@@ -47,21 +55,32 @@ export function ConnectButton({ size }: { size?: 'lg' }) {
   );
 }
 
-export function Header() {
+export function Header({ page }: { page: 'home' | 'app' | 'docs' }) {
+  // Leaving the app mid-transaction would lose its status, so links out of it open a new tab.
+  const out = page === 'app' ? { target: '_blank', rel: 'noreferrer' } : {};
   return (
-    <header className="header">
+    <header className={`header header-${page}`}>
       <div className="header-inner">
         <Logo />
         <nav className="nav">
-          <a href="#how">How it works</a>
-          <a href="#desk">Desk</a>
-          <a href="#privacy">Privacy model</a>
-          <a href="https://docs.zama.org/protocol" target="_blank" rel="noreferrer">
-            Zama docs
+          <a href="/#how" {...out}>
+            How it works
+          </a>
+          <a href="/#privacy" {...out}>
+            Privacy model
+          </a>
+          <a href="/docs" className={page === 'docs' ? 'nav-docs on' : 'nav-docs'} {...out}>
+            Docs
           </a>
         </nav>
         <div className="header-right">
-          <ConnectButton />
+          {page === 'app' ? (
+            <ConnectButton />
+          ) : (
+            <a className="btn btn-dark" href="/app">
+              Launch app
+            </a>
+          )}
         </div>
       </div>
     </header>

@@ -1,4 +1,4 @@
-const ROWS: [string, string, string][] = [
+export const PRIVACY_ROWS: [string, string, string][] = [
   [
     'Strike, size, premium',
     'Encrypted (euint64)',
@@ -53,7 +53,7 @@ export function Privacy() {
           <div>On-chain form</div>
           <div>Who can decrypt</div>
         </div>
-        {ROWS.map(([a, b, c]) => (
+        {PRIVACY_ROWS.map(([a, b, c]) => (
           <div className="tr" key={a}>
             <div>{a}</div>
             <div className="mono">{b}</div>
