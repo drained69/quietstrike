@@ -4,10 +4,10 @@ import type { TxState } from '../lib/useTx';
 export function TxStatus({ state }: { state: TxState }) {
   if (state.status === 'idle') return null;
   return (
-    <div className={`tx tx-${state.status}`}>
+    <div className={`tx tx-${state.status}`} role="status">
       <span className="tx-dot" />
       <span className="tx-label">{state.label}</span>
-      {state.status === 'pending' && <span className="muted">…</span>}
+      {state.status === 'pending' && <span className="tx-hint">{state.hint ?? 'Working…'}</span>}
       {state.status === 'done' && <span>done</span>}
       {state.hash &&
         (IS_LOCAL ? (

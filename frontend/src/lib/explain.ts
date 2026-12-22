@@ -17,6 +17,19 @@ export const GLOSSARY = {
   funded: "Whether the writer's collateral actually arrived. Anyone can check this one bit, with a KMS proof.",
 } as const;
 
+/** ConfidentialOptions.Status, in order. */
+export const STATUS = ['None', 'Open', 'Pending', 'Active', 'Settled', 'Cancelled', 'Auction', 'Awarding'] as const;
+/** Stage names shown to people. The contract's names stay in the tooltip and CSS classes. */
+export const STAGE_LABEL: Record<string, string> = {
+  Open: 'Offered',
+  Pending: 'Confirming',
+  Active: 'Live',
+  Settled: 'Closed',
+  Cancelled: 'Cancelled',
+  Auction: 'Auction',
+  Awarding: 'Revealing',
+};
+
 export type Role = 'writer' | 'holder' | 'buyer' | 'bidder' | 'viewer';
 
 type Deal = {

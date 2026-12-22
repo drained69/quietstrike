@@ -1,9 +1,10 @@
-import { useConfidentialBalance, useConfidentialIsOperator, useEncrypt } from '@zama-fhe/react-sdk';
+import { useConfidentialBalance, useEncrypt } from '@zama-fhe/react-sdk';
 import { useState } from 'react';
 import { type Address, type Hex, isAddress } from 'viem';
 import { useAccount } from 'wagmi';
 import { ADDR, OPTIONS_ABI } from '../lib/deployment';
 import { errorMessage, formatUnits6, parseUnits6 } from '../lib/format';
+import { useDeskApproval } from '../lib/useDeskApproval';
 import { useTx } from '../lib/useTx';
 import { usePermit } from './Desk';
 import { TxStatus } from './TxStatus';
@@ -33,11 +34,10 @@ export function WriteOption() {
   const [expiry, setExpiry] = useState(EXPIRIES[2].secs);
   const [taker, setTaker] = useState('');
   const [formError, setFormError] = useState('');
+  const [working, setWorking] = useState(false); // stays on between the parts, when no transaction is pending
 
   // Both legs are always escrowed (one is an encrypted zero), so the desk needs operator access on both tokens.
-  const baseOp = useConfidentialIsOperator({ address: ADDR.cBTC, spender: ADDR.options, holder: address });
-  const quoteOp = useConfidentialIsOperator({ address: ADDR.cUSDC, spender: ADDR.options, holder: address });
-  const needsApproval = baseOp.data === false || quoteOp.data === false;
+  const desk = useDeskApproval(tx);
 
   // ERC-7984 moves an encrypted zero instead of reverting on a short balance, and an unfunded option can never be
   // sold. Check the shielded balance here so the writer finds out before spending a transaction.
@@ -103,7 +103,9 @@ export function WriteOption() {
     }
     if (taker && !isAddress(taker)) return setFormError('Counterparty must be an address, or empty for RFQ');
 
+    setWorking(true);
     try {
+      await desk.approve(); // reads the live approval; asks the wallet only if one is missing
       // 1. Encrypt all four terms in the browser, bound to this contract and this wallet, with one proof.
       //    Call vs put is an encrypted bool too: the chain never learns which one this is.
       const enc = await tx.run('Encrypting type, size, strike, premium (FHE)', () =>
@@ -136,6 +138,8 @@ export function WriteOption() {
       });
     } catch {
       /* shown by TxStatus */
+    } finally {
+      setWorking(false);
     }
   };
 
@@ -250,21 +254,21 @@ export function WriteOption() {
       </p>
       {short && (
         <p className="error small">
-          Not enough shielded {isCall ? 'cBTC' : 'cUSDC'} for this escrow. Shield more in the Wallet tab, or lower the
-          size{isCall ? '' : ' or strike'}. An unfunded option can never be sold.
+          Not enough shielded {isCall ? 'cBTC' : 'cUSDC'} for this escrow. <a href="#wallet">Shield more</a>, or lower
+          the size{isCall ? '' : ' or strike'}. An unfunded option can never be sold.
         </p>
       )}
       {formError && <p className="error small">{formError}</p>}
-      {needsApproval && (
+      {desk.missing && (
         <p className="muted small">
-          Approve the desk on both cBTC and cUSDC in the Wallet tab first. Every option escrows both tokens, one leg
-          being an encrypted zero, so a call and a put look identical.
+          Your wallet will first ask you to approve the desk on cBTC and cUSDC. Every option moves both tokens, one of
+          them as an encrypted zero, so a call and a put look identical.
         </p>
       )}
       <button
         className="btn btn-dark btn-block"
         onClick={submit}
-        disabled={tx.state.status === 'pending' || needsApproval || short}
+        disabled={working || tx.state.status === 'pending' || desk.isLoading || short}
       >
         Encrypt & write option
       </button>

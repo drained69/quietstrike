@@ -290,19 +290,19 @@ and [mBTC](https://sourcify.dev/server/repo-ui/97/0x6cD2C356fb51ACAc258652E37979
 
 ### One wallet, about five minutes
 
-1. Open https://quietstrike.vercel.app/app, connect, and on the **Start** tab complete **Get set up**: gas, test tokens, decryption permit, shielding
-   and desk approval.
+1. Open https://quietstrike.vercel.app/app, connect, and on the **Start** tab get free gas, then select **Set up everything**. One click runs the test
+   faucets, decryption permit, shielding and desk approval; your wallet asks you to confirm each one.
 2. Select **Get a demo call**. The demo maker writes you a call on 0.01 cBTC, which appears in the option book as funded.
-3. Select **Buy**, then **Confirm purchase**, then **Exercise**. Your encrypted position totals update at each stage.
+3. Select **Buy** and confirm the two wallet prompts, then select **Exercise**. Your encrypted position totals update at each stage.
 4. Select **Join a demo auction** and place a sealed bid. When the window closes (at most five minutes), select **Close
-   bidding**, then **Reveal winner & settle**. A sole bidder pays the reserve of 2 cUSDC, whatever they bid.
+   bidding & reveal winner**. A sole bidder pays the reserve of 2 cUSDC, whatever they bid.
 
 The demo maker serves each wallet one call and one auction every 10 minutes.
 
 ### Two wallets
 
 1. **Writer:** complete the setup, then write a covered call and enter the buyer's address.
-2. **Buyer:** complete the setup. The offer appears with its terms decrypted. Select **Buy**, then **Confirm purchase**.
+2. **Buyer:** complete the setup. The offer appears with its terms decrypted. Select **Buy** and confirm both prompts.
 3. **Buyer:** select **Exercise**. A third wallet that views the same option sees only ciphertext handles.
 4. **Writer:** on the **Access** tab, delegate read access to a third wallet, which can then read the writer's book.
 5. **Auction:** write an option with no buyer address, start a sealed-bid auction, then invite two bidders. The higher bidder

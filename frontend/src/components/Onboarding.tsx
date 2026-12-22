@@ -1,4 +1,4 @@
-import { useConfidentialIsOperator, useConfidentialSetOperator, useShield } from '@zama-fhe/react-sdk';
+import { useShield } from '@zama-fhe/react-sdk';
 import { type ReactNode, useState } from 'react';
 import { type Address, formatEther, parseUnits } from 'viem';
 import { useAccount, useBalance, usePublicClient, useReadContract } from 'wagmi';
@@ -13,6 +13,8 @@ import {
   MINT_ABI,
   OPTIONS_ABI,
 } from '../lib/deployment';
+import { readUntil } from '../lib/poll';
+import { useDeskApproval } from '../lib/useDeskApproval';
 import { useTx } from '../lib/useTx';
 import { usePermit } from './Desk';
 import { TxStatus } from './TxStatus';
@@ -32,8 +34,8 @@ const isSet = (h: unknown) => !!h && !/^0x0+$/.test(h as string);
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 
 /**
- * The guided path through the desk. Before setup: five steps, each with its own button, in the order they must
- * happen. After setup: the three things a user can do next. `compact` is a one-line reminder for the other tabs,
+ * The guided path through the desk. Before setup: get gas, then one button that runs the other four steps in
+ * order. After setup: the three things a user can do next. `compact` is a one-line reminder for the other tabs,
  * shown only while setup is unfinished.
  */
 export function Onboarding({ compact }: { compact: boolean }) {
@@ -52,12 +54,9 @@ export function Onboarding({ compact }: { compact: boolean }) {
   const handle = { abi: HANDLE_ABI, functionName: 'confidentialBalanceOf', args: [address as Address] } as const;
   const cBtc = useReadContract({ ...handle, address: ADDR.cBTC });
   const cUsdc = useReadContract({ ...handle, address: ADDR.cUSDC });
-  const opBtc = useConfidentialIsOperator({ address: ADDR.cBTC, spender: ADDR.options, holder: address });
-  const opUsdc = useConfidentialIsOperator({ address: ADDR.cUSDC, spender: ADDR.options, holder: address });
+  const desk = useDeskApproval(tx);
   const shieldBtc = useShield({ address: ADDR.cBTC });
   const shieldUsdc = useShield({ address: ADDR.cUSDC });
-  const setOpBtc = useConfidentialSetOperator(ADDR.cBTC);
-  const setOpUsdc = useConfidentialSetOperator(ADDR.cUSDC);
 
   const pubBtc = (btc.data as bigint | undefined) ?? 0n;
   const pubUsdc = (usdc.data as bigint | undefined) ?? 0n;
@@ -67,8 +66,8 @@ export function Onboarding({ compact }: { compact: boolean }) {
 
   const hasGas = (gas.data?.value ?? 0n) > 0n;
   const hasTokens = (pubBtc > 0n || hasBtc) && (pubUsdc > 0n || hasUsdc);
-  const approved = !!opBtc.data && !!opUsdc.data;
-  const busy = tx.state.status === 'pending';
+  const [settingUp, setSettingUp] = useState(false);
+  const busy = tx.state.status === 'pending' || settingUp;
 
   const copy = async () => {
     await navigator.clipboard.writeText(address ?? '');
@@ -86,41 +85,33 @@ export function Onboarding({ compact }: { compact: boolean }) {
         })
       : tx.send(`Faucet ${label}`, { address: erc20, abi: FAUCET_ABI, functionName: 'faucet' });
 
-  const getTokens = async () => {
-    try {
-      // Only what is missing, so a half-finished first try can be completed without hitting the faucet cooldown.
-      if (pubBtc === 0n && !hasBtc) await faucet(ADDR.mBTC, FAUCET_KIND.mBTC, 8, 'mBTC');
-      if (pubUsdc === 0n && !hasUsdc) await faucet(ADDR.mUSDC, FAUCET_KIND.mUSDC, 6, 'USDC');
-    } catch {
-      /* shown by TxStatus */
-    }
+  const balances = async () => {
+    const at = (address: Address) => client!.readContract({ ...read, address }) as Promise<bigint>;
+    const [b, u] = await Promise.all([at(ADDR.mBTC), at(ADDR.mUSDC)]);
+    return { b, u };
   };
 
-  const shield = async () => {
+  /** Everything after gas, in order, from one click. Each part does only what is missing, so after a declined prompt
+   *  or an error the same button carries on from there. */
+  const setUp = async () => {
+    setSettingUp(true);
     try {
-      const b = hasBtc ? 0n : min(pubBtc, parseUnits(SHIELD_BTC, 8));
-      const u = hasUsdc ? 0n : min(pubUsdc, parseUnits(SHIELD_USDC, 6));
-      if (b > 0n) await tx.run('Shield mBTC → cBTC', () => shieldBtc.mutateAsync({ amount: b }), { refresh: true });
-      if (u > 0n) await tx.run('Shield USDC → cUSDC', () => shieldUsdc.mutateAsync({ amount: u }), { refresh: true });
-      await Promise.all([btc.refetch(), usdc.refetch()]);
+      let { b, u } = await balances();
+      if (b === 0n && !hasBtc) await faucet(ADDR.mBTC, FAUCET_KIND.mBTC, 8, 'mBTC');
+      if (u === 0n && !hasUsdc) await faucet(ADDR.mUSDC, FAUCET_KIND.mUSDC, 6, 'USDC');
+      if (!permit.hasPermit) {
+        await tx.run('Unlock your view (free signature)', permit.grant, { hint: 'Sign the message in your wallet' });
+      }
+      ({ b, u } = await readUntil(balances, (x) => (hasBtc || x.b > 0n) && (hasUsdc || x.u > 0n)));
+      const wrap = (label: string, token: typeof shieldBtc, amount: bigint) =>
+        tx.run(label, () => token.mutateAsync({ amount }), { refresh: true });
+      if (!hasBtc) await wrap('Shield mBTC → cBTC', shieldBtc, min(b, parseUnits(SHIELD_BTC, 8)));
+      if (!hasUsdc) await wrap('Shield USDC → cUSDC', shieldUsdc, min(u, parseUnits(SHIELD_USDC, 6)));
+      await desk.approve();
     } catch {
       /* shown by TxStatus */
-    }
-  };
-
-  const approve = async () => {
-    const until = Math.floor(Date.now() / 1000) + 30 * 86_400;
-    try {
-      if (!opBtc.data)
-        await tx.run('Approve the desk on cBTC', () => setOpBtc.mutateAsync({ operator: ADDR.options, until }), {
-          refresh: true,
-        });
-      if (!opUsdc.data)
-        await tx.run('Approve the desk on cUSDC', () => setOpUsdc.mutateAsync({ operator: ADDR.options, until }), {
-          refresh: true,
-        });
-    } catch {
-      /* shown by TxStatus */
+    } finally {
+      setSettingUp(false);
     }
   };
 
@@ -185,45 +176,21 @@ export function Onboarding({ compact }: { compact: boolean }) {
       done: hasTokens,
       title: 'Get test tokens',
       body: 'Public test mBTC and USDC from the built-in faucets.',
-      action: (
-        <button className="btn btn-dark btn-sm" disabled={busy || !hasGas} onClick={getTokens}>
-          Get test tokens
-        </button>
-      ),
     },
     {
       done: permit.hasPermit,
       title: 'Unlock your view',
       body: 'One free signature lets you read your encrypted balances and option terms. No gas.',
-      action: (
-        <button className="btn btn-dark btn-sm" disabled={permit.isGranting} onClick={() => permit.grant()}>
-          {permit.isGranting ? 'Sign in wallet…' : 'Sign permit'}
-        </button>
-      ),
     },
     {
       done: shielded,
       title: 'Shield tokens',
       body: `Turn public tokens into confidential cBTC and cUSDC (up to ${SHIELD_BTC} mBTC and ${Number(SHIELD_USDC).toLocaleString('en-US')} USDC).`,
-      action: (
-        <button
-          className="btn btn-dark btn-sm"
-          disabled={busy || !permit.hasPermit || (pubBtc === 0n && pubUsdc === 0n)}
-          onClick={shield}
-        >
-          Shield
-        </button>
-      ),
     },
     {
-      done: approved,
+      done: desk.approved,
       title: 'Approve the desk',
       body: 'Lets the contract escrow collateral and settle swaps. Needed on both tokens.',
-      action: (
-        <button className="btn btn-dark btn-sm" disabled={busy || !hasGas} onClick={approve}>
-          Approve both
-        </button>
-      ),
     },
   ];
 
@@ -233,8 +200,7 @@ export function Onboarding({ compact }: { compact: boolean }) {
     usdc.isLoading ||
     cBtc.isLoading ||
     cUsdc.isLoading ||
-    opBtc.isLoading ||
-    opUsdc.isLoading ||
+    desk.isLoading ||
     permit.isLoading;
   if (loading) return compact ? null : <div className="onboarding muted small">Checking your wallet…</div>;
   const doneCount = steps.filter((s) => s.done).length;
@@ -318,7 +284,7 @@ export function Onboarding({ compact }: { compact: boolean }) {
       <div className="onboarding-head">
         <h3 className="mono-title">Get set up</h3>
         <span className="muted small">
-          {doneCount} of {steps.length} done · about 2 minutes
+          {doneCount} of {steps.length} done
         </span>
       </div>
       <div className="progress">
@@ -336,6 +302,18 @@ export function Onboarding({ compact }: { compact: boolean }) {
           </li>
         ))}
       </ol>
+      {hasGas && (
+        <div className="setup-go">
+          <button className="btn btn-dark" disabled={busy} onClick={setUp}>
+            {settingUp ? 'Setting up…' : doneCount > 1 ? 'Continue setup' : 'Set up everything'}
+          </button>
+          <span className="muted small">
+            {settingUp
+              ? 'Keep this page open and confirm each prompt in your wallet.'
+              : 'One click runs the remaining steps. Your wallet asks you to confirm each one.'}
+          </span>
+        </div>
+      )}
       <TxStatus state={tx.state} />
     </div>
   );

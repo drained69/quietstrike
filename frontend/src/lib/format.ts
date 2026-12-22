@@ -51,6 +51,11 @@ const CONTRACT_ERRORS: Record<string, string> = {
   TermsAlreadyShared: 'Someone can already read this premium, so it cannot be a secret auction reserve.',
 };
 
+/** Errors raised by the ERC-7984 tokens, which the options ABI cannot decode. */
+const TOKEN_ERRORS: Record<string, string> = {
+  '0x79f2cb38': 'The desk is not approved to move your tokens. Approve it on the Wallet tab.', // ERC7984UnauthorizedSpender
+};
+
 const waitText = (until: unknown) => {
   const mins = Math.ceil((Number(until) - Date.now() / 1000) / 60);
   return mins > 1 ? `Try again in about ${mins} minutes.` : 'Try again in about a minute.';
@@ -64,7 +69,8 @@ export function revertError(e: unknown): ContractFunctionRevertedError | undefin
 
 export function errorMessage(e: unknown): string {
   if (!e) return '';
-  const revert = revertError(e)?.data;
+  const reverted = revertError(e);
+  const revert = reverted?.data;
   if (revert) {
     if (revert.errorName === 'Cooldown') {
       return `The demo maker serves each wallet once every 10 minutes. ${waitText(revert.args?.[0])}`;
@@ -74,6 +80,9 @@ export function errorMessage(e: unknown): string {
     }
     const text = CONTRACT_ERRORS[revert.errorName];
     if (text) return text;
+  }
+  if (reverted?.signature) {
+    return TOKEN_ERRORS[reverted.signature] ?? 'The contract refused this. Refresh the page and try again.';
   }
   const err = e as { shortMessage?: string; message?: string };
   const msg = (err.shortMessage ?? err.message ?? String(e)).split('\n')[0];

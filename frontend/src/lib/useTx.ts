@@ -7,9 +7,15 @@ import { errorMessage, revertError } from './format';
 export type TxState = {
   status: 'idle' | 'pending' | 'done' | 'error';
   label?: string;
+  /** What the person should do or expect while it is pending. */
+  hint?: string;
   hash?: Hash;
   error?: string;
 };
+
+const IN_WALLET = 'Confirm in your wallet';
+const MAYBE_WALLET = 'Confirm in your wallet when it asks';
+const MINING = 'Waiting for the network, usually a few seconds';
 
 /** Send a contract call, wait for the receipt, then refresh every query. */
 export function useTx() {
@@ -42,13 +48,14 @@ export function useTx() {
         } catch (e) {
           if (revertError(e)) throw e;
         }
+        setState({ status: 'pending', label, hint: IN_WALLET });
         const hash = await writeContractAsync(call as never);
-        setState({ status: 'pending', label, hash });
+        setState({ status: 'pending', label, hash, hint: MINING });
         const receipt = await client!.waitForTransactionReceipt({ hash });
         if (receipt.status !== 'success') throw new Error('Transaction reverted');
-        inFlight.current = false; // before the refetch below, which can take seconds
+        inFlight.current = false;
         setState({ status: 'done', label, hash });
-        await queryClient.invalidateQueries();
+        void queryClient.invalidateQueries(); // not awaited: decrypting fresh balances takes seconds
         return receipt;
       } catch (e) {
         inFlight.current = false;
@@ -61,19 +68,19 @@ export function useTx() {
 
   /**
    * Run any async step (encryption, decryption, an SDK transaction) with the same status display.
-   * Pass `refresh` for steps that change chain state, so balances and the book refetch afterwards.
+   * Pass `refresh` for steps that change chain state: they open the wallet, and balances and the book refetch after.
    */
   const run = useCallback(
-    async <T>(label: string, fn: () => Promise<T>, opts?: { refresh?: boolean }) => {
+    async <T>(label: string, fn: () => Promise<T>, opts?: { refresh?: boolean; hint?: string }) => {
       if (inFlight.current) throw new Error('A transaction is already in progress.');
       inFlight.current = true;
-      setState({ status: 'pending', label });
+      setState({ status: 'pending', label, hint: opts?.hint ?? (opts?.refresh ? MAYBE_WALLET : undefined) });
       try {
         const out = await fn();
         const hash = (out as { txHash?: Hash } | undefined)?.txHash;
-        inFlight.current = false; // before the refetch below, which can take seconds
+        inFlight.current = false;
         setState({ status: 'done', label, hash });
-        if (opts?.refresh) await queryClient.invalidateQueries();
+        if (opts?.refresh) void queryClient.invalidateQueries();
         return out;
       } catch (e) {
         inFlight.current = false;

@@ -4,8 +4,8 @@ export function Launch() {
     <section className="launch">
       <h2 className="h2">Try it with one wallet.</h2>
       <p>
-        Connect, follow five short setup steps, and an on-chain demo market maker trades with you. It runs on BSC
-        testnet, so everything is free.
+        Connect, set up with one click, and an on-chain demo market maker trades with you. It runs on BSC testnet, so
+        everything is free.
       </p>
       <div className="hero-cta">
         <a className="btn btn-dark btn-lg" href="/app">

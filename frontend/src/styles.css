@@ -1757,3 +1757,53 @@ a.path:hover {
     box-shadow: 0 -10px 0 #fff;
   }
 }
+
+/* ---------- guidance while working ---------- */
+.tx {
+  flex-wrap: wrap;
+}
+.tx-pending {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+.tx-hint {
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.setup-go {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.tab-count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+.app .public-book {
+  margin-top: 32px;
+}
+.public-book p {
+  margin: 4px 0 0;
+}
+.public-book .book-row > .book-cols {
+  cursor: default;
+}
+.error a {
+  text-decoration: underline;
+}
+
+.book-detail .now {
+  margin-bottom: 12px;
+}

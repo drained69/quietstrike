@@ -96,8 +96,8 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 select <b>Switch network</b>.
               </li>
               <li>
-                On the <b>Start</b> tab, follow the five setup steps. Only the next step has a button, so you cannot do
-                them out of order.
+                On the <b>Start</b> tab, get free gas, then select <b>Set up everything</b>. Confirm each prompt in your
+                wallet. If you decline one, <b>Continue setup</b> carries on from there.
               </li>
               {HAS_DEMO && (
                 <li>
@@ -106,7 +106,7 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 </li>
               )}
               <li>
-                Open the option, select <b>Buy</b>, then <b>Confirm purchase</b>. You now hold it.
+                In the new option, select <b>Buy</b> and confirm the two wallet prompts. You now hold it.
               </li>
               <li>
                 Select <b>Exercise</b> to do the swap, or leave it to expire.
@@ -227,11 +227,12 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 activate.
               </li>
               <li>
-                Select <b>Buy</b>. The premium goes into escrow.
+                Select <b>Buy</b>. The first wallet prompt sends the premium into escrow.
               </li>
               <li>
-                Select <b>Confirm purchase</b>. The contract checks a signed proof that both sides paid, then makes the
-                option yours. If either side fell short, you are refunded.
+                The second prompt confirms the purchase: the contract checks a signed proof that both sides paid, then
+                makes the option yours. If either side fell short, you are refunded. If you skip this prompt, select{' '}
+                <b>Confirm purchase</b> later.
               </li>
             </ol>
           </>
@@ -252,7 +253,8 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 Open the auction in your book, enter an amount and select <b>Place sealed bid</b>. It is held in escrow.
               </li>
               <li>
-                When the window ends, anyone can select <b>Close bidding</b>, then <b>Reveal winner &amp; settle</b>.
+                When the window ends, anyone can select <b>Close bidding &amp; reveal winner</b> and confirm two wallet
+                prompts.
               </li>
               <li>The winner gets the option and is refunded the difference between their bid and the price.</li>
               <li>
@@ -472,11 +474,11 @@ const GROUPS: { name: string; sections: Section[] }[] = [
               ],
               [
                 'A button is greyed out',
-                'Either a transaction is still running, or something is missing: gas, shielded tokens or the desk approval. The Start tab shows which setup step is next.',
+                'Either a transaction is still running, or something is missing, such as gas or shielded tokens. The Start tab shows which setup step is next.',
               ],
               [
-                'Exercise says “approve desk first”',
-                'Approvals last 30 days. Approve the desk again on the Start or Wallet tab. Both tokens need it.',
+                'My wallet asks me to approve the desk again',
+                'Approvals last 30 days. When one runs out, the app asks for it again before you write or exercise.',
               ],
               [
                 'My offer is marked “unfunded”',

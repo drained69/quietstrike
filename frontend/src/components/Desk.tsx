@@ -1,6 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useGrantPermit, useHasPermit, useRevokePermits } from '@zama-fhe/react-sdk';
-import { type ReactNode, createContext, useContext, useEffect, useSyncExternalStore } from 'react';
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useAccount } from 'wagmi';
 import { APP_CHAIN } from '../lib/config';
 import { DECRYPT_CONTRACTS, IS_DEPLOYED, HAS_DEMO } from '../lib/deployment';
@@ -8,6 +16,7 @@ import { AccessPanel } from './AccessPanel';
 import { ConnectButton } from './Header';
 import { Onboarding } from './Onboarding';
 import { OptionBook } from './OptionBook';
+import { PublicBook } from './PublicBook';
 import { Wallet } from './Wallet';
 import { WriteOption } from './WriteOption';
 
@@ -69,6 +78,17 @@ function Tabs() {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' }); // not returned: newer browsers give back a promise
   }, [tab]);
+  // Options waiting for this wallet, counted on the book's tab.
+  const [needs, setNeeds] = useState<ReadonlySet<bigint>>(new Set());
+  const onNeeds = useCallback((id: bigint, needed: boolean) => {
+    setNeeds((prev) => {
+      if (prev.has(id) === needed) return prev;
+      const next = new Set(prev);
+      if (needed) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   // Every panel stays mounted: switching tabs never loses typed values or a running transaction.
   return (
     <>
@@ -76,6 +96,11 @@ function Tabs() {
         {TABS.map(([id, label]) => (
           <a key={id} href={`#${id}`} className={id === tab ? 'on' : ''} aria-current={id === tab ? 'page' : undefined}>
             {label}
+            {id === 'book' && needs.size > 0 && (
+              <span className="tab-count" title="Options waiting for you">
+                {needs.size}
+              </span>
+            )}
           </a>
         ))}
       </nav>
@@ -84,7 +109,7 @@ function Tabs() {
         <WriteOption />
       </div>
       <div hidden={tab !== 'book'}>
-        <OptionBook />
+        <OptionBook onNeeds={onNeeds} />
       </div>
       <div className="tab-narrow" hidden={tab !== 'wallet'}>
         <Wallet />
@@ -109,19 +134,22 @@ export function Desk() {
       )}
 
       {!isConnected ? (
-        <div className="empty-state">
-          <h1 className="h2">Trade confidential options</h1>
-          <p>Connect a wallet on BSC testnet to begin. Everything here is free.</p>
-          <ConnectButton size="lg" />
-          <ol className="preview-steps small">
-            <li>Five guided setup steps: gas, test tokens, one signature, shield, approve</li>
-            {HAS_DEMO && <li>Get a demo call from the on-chain market maker. No second wallet needed</li>}
-            <li>Buy it, exercise it, or write your own option</li>
-          </ol>
-          <p className="small gate-docs">
-            New here? Read the <a href="/docs#quick-start">quick start</a>.
-          </p>
-        </div>
+        <>
+          <div className="empty-state">
+            <h1 className="h2">Trade confidential options</h1>
+            <p>Connect a wallet on BSC testnet to begin. Everything here is free.</p>
+            <ConnectButton size="lg" />
+            <ol className="preview-steps small">
+              <li>Get free gas, then one click sets up everything else</li>
+              {HAS_DEMO && <li>Get a demo call from the on-chain market maker. No second wallet needed</li>}
+              <li>Buy it, exercise it, or write your own option</li>
+            </ol>
+            <p className="small gate-docs">
+              New here? Read the <a href="/docs#quick-start">quick start</a>.
+            </p>
+          </div>
+          {IS_DEPLOYED && <PublicBook />}
+        </>
       ) : chainId !== APP_CHAIN.id ? (
         <div className="empty-state">
           <h1 className="h2">One more click</h1>
