@@ -307,7 +307,7 @@ The demo maker serves each wallet one call and one auction every 10 minutes.
 4. **Writer:** on the **Access** tab, delegate read access to a third wallet, which can then read the writer's book.
 5. **Auction:** write an option with no buyer address, start a sealed-bid auction, then invite two bidders. The higher bidder
    wins and pays the lower bid; the other withdraws.
-6. **After expiry:** settle the option. Both parties can then select **Disclose terms** to publish them.
+6. **After expiry:** settle the option. Both parties can then select **Make terms public** to publish them.
 
 ## Local development
 

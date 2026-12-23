@@ -1,12 +1,13 @@
 import { useConfidentialBalance, useEncrypt } from '@zama-fhe/react-sdk';
 import { useState } from 'react';
-import { type Address, type Hex, isAddress } from 'viem';
+import { type Address, type Hex, zeroAddress } from 'viem';
 import { useAccount } from 'wagmi';
 import { ADDR, OPTIONS_ABI } from '../lib/deployment';
-import { errorMessage, formatUnits6, parseUnits6 } from '../lib/format';
+import { errorMessage, formatUnits6, parseUnits6, shortAddr } from '../lib/format';
 import { useDeskApproval } from '../lib/useDeskApproval';
 import { useTx } from '../lib/useTx';
 import { usePermit } from './Desk';
+import { AddressField, checkAddress } from './AddressField';
 import { TxStatus } from './TxStatus';
 import { Term } from './Term';
 
@@ -62,6 +63,9 @@ export function WriteOption() {
   const available = permit.hasPermit ? (isCall ? balBase.data : balQuote.data) : undefined;
   const short = escrow !== undefined && available !== undefined && escrow > available;
 
+  const buyer = checkAddress(taker, [[address, 'This is your own wallet. Leave it empty to choose a buyer later.']]);
+  const written = tx.state.status === 'done' && !!tx.state.label?.startsWith('Write');
+
   const term =
     EXPIRIES.find((x) => x.secs === expiry)
       ?.label.replace('h', ' hour')
@@ -80,9 +84,9 @@ export function WriteOption() {
       : (isCall
           ? `You lock ${fmt(size)} cBTC and earn ${fmt(premium)} cUSDC when someone buys. If they exercise within ${termText}, they pay you ${formatUnits6(notional)} cUSDC for it, a sale at ${fmt(strike)} per BTC. If not, your cBTC comes back.`
           : `You lock ${formatUnits6(notional)} cUSDC and earn ${fmt(premium)} cUSDC when someone buys. If they exercise within ${termText}, you buy ${fmt(size)} cBTC from them at ${fmt(strike)} per BTC. If not, your cUSDC comes back.`) +
-        (taker
-          ? ' Only that address can buy it.'
-          : ' Nobody can buy it until you offer it to chosen buyers or start a sealed-bid auction.');
+        (buyer.address
+          ? ` It is offered to ${shortAddr(buyer.address)}.`
+          : ' Nobody can buy it until you pick a buyer or start an auction.');
 
   const submit = async () => {
     setFormError('');
@@ -98,27 +102,27 @@ export function WriteOption() {
     if (k === 0n || k > MAX_STRIKE) return setFormError('Strike must be above 0 and at most 10,000,000 cUSDC.');
     if ((s * k) / 1_000_000n === 0n) return setFormError('Size times strike is too small. Raise one of them.');
     if (p > MAX_U64) return setFormError('That premium is too large.');
-    if (taker.toLowerCase() === address?.toLowerCase()) {
-      return setFormError("The buyer can't be your own wallet. Leave it empty to choose buyers later.");
-    }
-    if (taker && !isAddress(taker)) return setFormError('Counterparty must be an address, or empty for RFQ');
+    if (buyer.issue) return setFormError('Fix the buyer’s address, or leave it empty.');
 
     setWorking(true);
     try {
       await desk.approve(); // reads the live approval; asks the wallet only if one is missing
       // 1. Encrypt all four terms in the browser, bound to this contract and this wallet, with one proof.
       //    Call vs put is an encrypted bool too: the chain never learns which one this is.
-      const enc = await tx.run('Encrypting type, size, strike, premium (FHE)', () =>
-        encrypt.mutateAsync({
-          values: [
-            { value: isCall, type: 'ebool' },
-            { value: s, type: 'euint64' },
-            { value: k, type: 'euint64' },
-            { value: p, type: 'euint64' },
-          ],
-          contractAddress: ADDR.options,
-          userAddress: address as Address,
-        }),
+      const enc = await tx.run(
+        'Encrypting type, size, strike, premium (FHE)',
+        () =>
+          encrypt.mutateAsync({
+            values: [
+              { value: isCall, type: 'ebool' },
+              { value: s, type: 'euint64' },
+              { value: k, type: 'euint64' },
+              { value: p, type: 'euint64' },
+            ],
+            contractAddress: ADDR.options,
+            userAddress: address as Address,
+          }),
+        { encrypts: true },
       );
       // 2. Submit ciphertext handles + proof. The contract escrows both legs; one of them is zero.
       const expiryTs = BigInt(Math.floor(Date.now() / 1000) + expiry);
@@ -128,7 +132,7 @@ export function WriteOption() {
         functionName: 'writeOption',
         args: [
           expiryTs,
-          (taker || '0x0000000000000000000000000000000000000000') as Address,
+          buyer.address ?? zeroAddress,
           enc.encryptedValues[0] as Hex,
           enc.encryptedValues[1] as Hex,
           enc.encryptedValues[2] as Hex,
@@ -200,7 +204,7 @@ export function WriteOption() {
             <em>cUSDC</em>
           </div>
         </label>
-        <label>
+        <div className="field" role="group" aria-label="Expires in">
           <span>
             <Term k="expiry" end>
               Expires in
@@ -208,21 +212,22 @@ export function WriteOption() {
           </span>
           <div className="seg seg-full">
             {EXPIRIES.map((x) => (
-              <button key={x.label} className={expiry === x.secs ? 'on' : ''} onClick={() => setExpiry(x.secs)}>
+              <button
+                key={x.label}
+                className={expiry === x.secs ? 'on' : ''}
+                aria-pressed={expiry === x.secs}
+                onClick={() => setExpiry(x.secs)}
+              >
                 {x.label}
               </button>
             ))}
           </div>
-        </label>
-        <label className="span-2">
+        </div>
+        <div className="field span-2">
           <span>Buyer&apos;s address (optional)</span>
-          <input
-            className="input mono"
-            placeholder="0x… or leave empty to choose buyers or run an auction later"
-            value={taker}
-            onChange={(e) => setTaker(e.target.value.trim())}
-          />
-        </label>
+          <AddressField label="Buyer's address, optional" value={taker} issue={buyer.issue} onChange={setTaker} />
+          <p className="muted small">Leave empty to pick a buyer or run a sealed-bid auction after you write it.</p>
+        </div>
       </div>
 
       <p className="plain">
@@ -245,12 +250,23 @@ export function WriteOption() {
         </div>
       </div>
 
-      <p className="muted small mono">
-        {permit.hasPermit
-          ? available === undefined
-            ? 'checking your shielded balance…'
-            : `you have ${formatUnits6(available)} ${isCall ? 'cBTC' : 'cUSDC'} shielded`
-          : 'sign the permit to check your shielded balance'}
+      <p className="muted small mono have">
+        {!permit.hasPermit ? (
+          <button
+            className="btn-link"
+            onClick={() =>
+              void tx
+                .run('Unlock your balance (free signature)', permit.grant, { hint: 'Sign the message in your wallet' })
+                .catch(() => {})
+            }
+          >
+            Unlock your balance to check you have enough
+          </button>
+        ) : available === undefined ? (
+          'checking your shielded balance…'
+        ) : (
+          `you have ${formatUnits6(available)} ${isCall ? 'cBTC' : 'cUSDC'} shielded`
+        )}
       </p>
       {short && (
         <p className="error small">
@@ -265,19 +281,19 @@ export function WriteOption() {
           them as an encrypted zero, so a call and a put look identical.
         </p>
       )}
+      <TxStatus state={tx.state} />
+      {written && (
+        <a className="btn btn-dark btn-block" href="#book">
+          {buyer.address ? 'See it in the option book →' : 'Next: pick a buyer or start an auction →'}
+        </a>
+      )}
       <button
-        className="btn btn-dark btn-block"
+        className={`btn btn-block ${written ? 'btn-outline' : 'btn-dark'}`}
         onClick={submit}
         disabled={working || tx.state.status === 'pending' || desk.isLoading || short}
       >
-        Encrypt & write option
+        {written ? 'Write another with these terms' : 'Encrypt & write option'}
       </button>
-      <TxStatus state={tx.state} />
-      {tx.state.status === 'done' && tx.state.label?.startsWith('Write') && (
-        <a className="btn btn-outline btn-block" href="#book">
-          See it in the option book →
-        </a>
-      )}
     </div>
   );
 }

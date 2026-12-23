@@ -12,6 +12,7 @@ import {
 import { useAccount } from 'wagmi';
 import { APP_CHAIN } from '../lib/config';
 import { DECRYPT_CONTRACTS, IS_DEPLOYED, HAS_DEMO } from '../lib/deployment';
+import { useEncryptionKey } from '../lib/useEncryptionKey';
 import { AccessPanel } from './AccessPanel';
 import { ConnectButton } from './Header';
 import { Onboarding } from './Onboarding';
@@ -74,6 +75,7 @@ function useTab() {
 }
 
 function Tabs() {
+  useEncryptionKey(); // start the download now, not when someone clicks Buy
   const tab = useTab();
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' }); // not returned: newer browsers give back a promise
@@ -104,17 +106,19 @@ function Tabs() {
           </a>
         ))}
       </nav>
-      <Onboarding compact={tab !== 'start'} />
-      <div className="tab-narrow" hidden={tab !== 'write'}>
+      <div data-tab="start">
+        <Onboarding compact={tab !== 'start'} waiting={needs.size} />
+      </div>
+      <div className="tab-narrow" data-tab="write" hidden={tab !== 'write'}>
         <WriteOption />
       </div>
-      <div hidden={tab !== 'book'}>
+      <div data-tab="book" hidden={tab !== 'book'}>
         <OptionBook onNeeds={onNeeds} />
       </div>
-      <div className="tab-narrow" hidden={tab !== 'wallet'}>
+      <div className="tab-narrow" data-tab="wallet" hidden={tab !== 'wallet'}>
         <Wallet />
       </div>
-      <div hidden={tab !== 'access'}>
+      <div data-tab="access" hidden={tab !== 'access'}>
         <AccessPanel />
       </div>
     </>

@@ -582,7 +582,8 @@ main {
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
-.form-grid label > span {
+.form-grid label > span,
+.form-grid .field > span {
   display: block;
   font-family: var(--mono);
   font-size: 12px;
@@ -760,19 +761,12 @@ fieldset {
   gap: 10px 24px;
   margin-bottom: 16px;
 }
-.detail-meta span {
+.detail-meta div > span:first-child {
   display: block;
   color: var(--muted);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-}
-.detail-meta span.cipher {
-  display: inline;
-  color: inherit;
-  font-size: inherit;
-  text-transform: none;
-  letter-spacing: 0;
 }
 .detail-actions {
   display: flex;
@@ -1806,4 +1800,258 @@ a.path:hover {
 
 .book-detail .now {
   margin-bottom: 12px;
+}
+
+/* ---------- interaction polish ---------- */
+[hidden] {
+  display: none !important;
+}
+
+/* Account and wallet menus. */
+.menu {
+  position: relative;
+  display: inline-block;
+}
+.menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  min-width: 190px;
+  padding: 5px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(11, 13, 16, 0.12);
+}
+.menu-list > * {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.menu-list > *:hover,
+.menu-list > *:focus-visible {
+  background: var(--faint);
+}
+.empty-state .menu-list {
+  right: 50%;
+  transform: translateX(50%);
+}
+.empty-state .error {
+  margin: 12px 0 0;
+  color: var(--red);
+}
+
+/* Progress that follows the person when its own line is out of sight. */
+.toasts {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 70;
+  display: grid;
+  gap: 8px;
+  width: min(420px, calc(100vw - 32px));
+}
+.toast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(11, 13, 16, 0.14);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.toast a {
+  text-decoration: underline;
+}
+.toast-close {
+  margin-left: auto;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+/* Address fields and inline problems. */
+.address-field {
+  width: 100%;
+}
+.address-field .error {
+  margin: 6px 0 0;
+}
+.input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.field > p.muted {
+  margin: 6px 0 0;
+}
+.error a {
+  text-decoration: underline;
+}
+.panel > p.have {
+  margin: 18px 0 12px;
+}
+.saved {
+  margin-right: 10px;
+}
+
+/* Choosing how to sell. */
+.sell {
+  display: grid;
+  gap: 12px;
+  flex: 0 0 100%;
+  grid-template-columns: minmax(0, 420px);
+}
+.sell-two {
+  grid-template-columns: repeat(2, minmax(0, 420px));
+}
+.sell-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+}
+.sell-card strong {
+  font-weight: 500;
+}
+.sell-card p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.sell-card p.error {
+  color: var(--red);
+}
+.sell-card > .btn {
+  margin-top: auto;
+}
+.sell-window {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* A second look before something that can't be undone. */
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 680px;
+  padding: 14px 16px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+}
+.ask p {
+  flex-basis: 100%;
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.more-actions {
+  flex-basis: 100%;
+  margin-top: 4px;
+}
+.more-row .btn {
+  min-height: 42px;
+}
+.more-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  max-width: 520px;
+  margin-top: 10px;
+}
+
+/* Wallet: one amount box, one direction at a time. */
+.amount {
+  flex: 0 1 190px;
+}
+.amount .input-sm {
+  width: 100%;
+  padding-right: 48px;
+}
+.max {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  bottom: 4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--faint);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+/* Fingers, not cursors: bigger targets, and 16px inputs so iPhones don't zoom the page. */
+@media (max-width: 640px) {
+  .sell,
+  .sell-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .input,
+  .input-sm {
+    font-size: 16px;
+  }
+  .app .btn-sm,
+  .app .input-sm {
+    min-height: 40px;
+  }
+  .app .seg button {
+    min-height: 34px;
+  }
+  .seg-full {
+    height: auto;
+  }
+  .detail-actions > .btn {
+    flex: 1 1 auto;
+  }
+  .amount {
+    flex: 1 1 160px;
+  }
+  .toasts {
+    right: 16px;
+    bottom: 16px;
+  }
+}
+.header-right {
+  position: relative;
+}
+.header-note {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  width: 240px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fff;
+}
+@media (max-width: 900px) {
+  .access-item,
+  .access-item + .access-item {
+    padding: 18px 0;
+  }
 }

@@ -9,6 +9,8 @@ export type TxState = {
   label?: string;
   /** What the person should do or expect while it is pending. */
   hint?: string;
+  /** This step encrypts first, so it may have to wait for the encryption key to download. */
+  encrypts?: boolean;
   hash?: Hash;
   error?: string;
 };
@@ -71,10 +73,15 @@ export function useTx() {
    * Pass `refresh` for steps that change chain state: they open the wallet, and balances and the book refetch after.
    */
   const run = useCallback(
-    async <T>(label: string, fn: () => Promise<T>, opts?: { refresh?: boolean; hint?: string }) => {
+    async <T>(label: string, fn: () => Promise<T>, opts?: { refresh?: boolean; hint?: string; encrypts?: boolean }) => {
       if (inFlight.current) throw new Error('A transaction is already in progress.');
       inFlight.current = true;
-      setState({ status: 'pending', label, hint: opts?.hint ?? (opts?.refresh ? MAYBE_WALLET : undefined) });
+      setState({
+        status: 'pending',
+        label,
+        hint: opts?.hint ?? (opts?.refresh ? MAYBE_WALLET : undefined),
+        encrypts: opts?.encrypts,
+      });
       try {
         const out = await fn();
         const hash = (out as { txHash?: Hash } | undefined)?.txHash;

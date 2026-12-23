@@ -1,3 +1,4 @@
+import { UnshieldAlreadyFinalizedError } from '@zama-fhe/sdk';
 import {
   useDecryptValues,
   useConfidentialBalance,
@@ -10,7 +11,7 @@ import {
   useUnshield,
 } from '@zama-fhe/react-sdk';
 import { useState } from 'react';
-import { type Address, formatUnits, parseUnits } from 'viem';
+import { type Address, formatUnits } from 'viem';
 import { useAccount, useReadContract } from 'wagmi';
 import { ADDR, FAUCET_ABI, FAUCET_KIND, MINT_ABI, OPTIONS_ABI } from '../lib/deployment';
 import { type Hex } from 'viem';
@@ -48,10 +49,10 @@ export function Wallet() {
         <h3 className="mono-title">Confidential wallet</h3>
         {permit.hasPermit ? (
           <span className="head-actions">
-            <span className="tag tag-green">permit active</span>
+            <span className="tag tag-green">unlocked</span>
             <button
               className="btn btn-outline btn-sm"
-              title="Wipe this browser's decryption keypair and every permit that uses it"
+              title="Hide your balances: removes this browser's decryption key"
               disabled={permit.isLocking}
               onClick={() => permit.lock()}
             >
@@ -59,13 +60,17 @@ export function Wallet() {
             </button>
           </span>
         ) : (
-          <button className="btn btn-dark btn-sm" disabled={permit.isGranting} onClick={() => permit.grant()}>
-            {permit.isGranting ? 'Sign in wallet…' : 'Sign decryption permit'}
+          <button
+            className="btn btn-dark btn-sm"
+            disabled={permit.isGranting}
+            onClick={() => void permit.grant().catch(() => {})}
+          >
+            {permit.isGranting ? 'Sign in wallet…' : 'Unlock balances'}
           </button>
         )}
       </div>
       <p className="muted small">
-        Balances are ERC-7984 ciphertexts. One EIP-712 permit lets the Zama relayer re-encrypt them for your key only.
+        Your balances are encrypted on-chain. A free signature unlocks them in this browser, for you only.
       </p>
       {permit.error && <p className="error small">{errorMessage(permit.error)}</p>}
       {TOKENS.map((t) => (
@@ -126,7 +131,9 @@ function Portfolio({ hasPermit }: { hasPermit: boolean }) {
 function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPermit: boolean }) {
   const { address } = useAccount();
   const tx = useTx();
+  const scale = 10n ** BigInt(token.decimals - 6);
   const [amount, setAmount] = useState('');
+  const [mode, setMode] = useState<'shield' | 'unshield'>('shield');
 
   const balance = useConfidentialBalance({ address: token.wrapper, account: address }, { enabled: hasPermit });
   const publicBal = useReadContract({
@@ -166,11 +173,20 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
     ).catch(() => {});
 
   /** An unshield is two transactions with a public decryption in between; finish one that was interrupted. */
+  /** Zama's own service may finish the unshield before we do. The tokens are delivered either way: not an error. */
+  const orDelivered = async (step: Promise<unknown>) => {
+    try {
+      await step;
+    } catch (e) {
+      if (!(e instanceof UnshieldAlreadyFinalizedError)) throw e;
+    }
+  };
+
   const doResume = () =>
     tx
       .run(
         `Finish interrupted unshield of ${token.symbol}`,
-        () => resume.mutateAsync({ unwrapTxHash: pendingUnshield.data! }),
+        () => orDelivered(resume.mutateAsync({ unwrapTxHash: pendingUnshield.data! })),
         { refresh: true },
       )
       .catch(() => {});
@@ -181,7 +197,7 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
         `Shield ${amount} ${token.underlying} → ${token.symbol}`,
         async () => {
           await shield.mutateAsync({
-            amount: parseUnits(amount, token.decimals),
+            amount: parseUnits6(amount) * scale,
           });
           setAmount('');
           await publicBal.refetch();
@@ -195,11 +211,11 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
       .run(
         `Unshield ${amount} ${token.symbol} (decrypt + finalize)`,
         async () => {
-          await unshield.mutateAsync({ amount: parseUnits6(amount) });
+          await orDelivered(unshield.mutateAsync({ amount: parseUnits6(amount) }));
           setAmount('');
           await publicBal.refetch();
         },
-        { refresh: true },
+        { refresh: true, encrypts: true },
       )
       .catch(() => {});
 
@@ -217,7 +233,20 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
       .catch(() => {});
 
   const pub = publicBal.data as bigint | undefined;
-  const validAmount = /^\d*\.?\d+$/.test(amount.trim()) && Number(amount) > 0;
+  // Confidential tokens keep 6 decimals, so that is the most either direction can move.
+  const have = mode === 'shield' ? (pub === undefined ? undefined : pub / scale) : hasPermit ? balance.data : undefined;
+  const from = mode === 'shield' ? token.underlying : token.symbol;
+  let units: bigint | undefined;
+  let issue = '';
+  if (amount) {
+    try {
+      units = parseUnits6(amount);
+      if (units === 0n) issue = 'Enter an amount above zero.';
+      else if (have !== undefined && units > have) issue = `You have ${formatUnits6(have)} ${from}.`;
+    } catch (e) {
+      issue = errorMessage(e);
+    }
+  }
 
   return (
     <div className="token-row">
@@ -263,25 +292,43 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
         </div>
       </div>
       <fieldset className="token-actions" disabled={tx.state.status === 'pending'}>
+        <div className="seg seg-sm">
+          <button className={mode === 'shield' ? 'on' : ''} onClick={() => setMode('shield')}>
+            Shield
+          </button>
+          <button className={mode === 'unshield' ? 'on' : ''} onClick={() => setMode('unshield')}>
+            Unshield
+          </button>
+        </div>
+        <div className="input-wrap amount">
+          <input
+            className="input input-sm"
+            placeholder={`${from} amount`}
+            aria-label={`${from} amount to ${mode}`}
+            aria-invalid={!!issue}
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+          {have !== undefined && have > 0n && (
+            <button className="max" onClick={() => setAmount(formatUnits6(have).replace(/,/g, ''))}>
+              Max
+            </button>
+          )}
+        </div>
+        <button
+          className="btn btn-dark btn-sm"
+          disabled={!units || !!issue}
+          onClick={mode === 'shield' ? doShield : doUnshield}
+        >
+          {mode === 'shield' ? `Shield ${token.underlying}` : `Unshield ${token.symbol}`}
+        </button>
         <button className="btn btn-outline btn-sm" onClick={faucet}>
-          Faucet
-        </button>
-        <input
-          className="input input-sm"
-          placeholder="amount"
-          inputMode="decimal"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-        />
-        <button className="btn btn-dark btn-sm" disabled={!validAmount} onClick={doShield}>
-          Shield
-        </button>
-        <button className="btn btn-outline btn-sm" disabled={!validAmount} onClick={doUnshield}>
-          Unshield
+          Get test {token.underlying}
         </button>
         {pendingUnshield.data && (
           <button className="btn btn-dark btn-sm" onClick={doResume}>
-            Resume unshield
+            Finish unshield
           </button>
         )}
         {isOperator.data ? (
@@ -298,6 +345,12 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
           </button>
         )}
       </fieldset>
+      <p className={`small ${issue ? 'error' : 'muted'}`}>
+        {issue ||
+          (mode === 'shield'
+            ? `Turns public ${token.underlying} into ${token.symbol}, which only you can see.`
+            : `Turns ${token.symbol} back into public ${token.underlying}. The amount becomes visible.`)}
+      </p>
       <TxStatus state={tx.state} />
     </div>
   );

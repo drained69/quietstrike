@@ -47,6 +47,7 @@ export function App() {
         )}
       </main>
       <Footer />
+      <div id="toasts" className="toasts" />
     </>
   );
 }

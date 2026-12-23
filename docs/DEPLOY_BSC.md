@@ -107,7 +107,7 @@ each with a little tBNB for gas:
 3. **Buyer:** Faucet USDC → Shield 1,000 into Zama's cUSDC (the "Zama registry ✓" badge shows) → Sign permit →
    Decrypt terms → Buy (two wallet prompts).
 4. **Buyer:** Approve desk on both tokens → Exercise (needs 10,000 cUSDC; shield more first or lower the strike).
-5. **Sealed-bid auction:** writer writes with no counterparty → Start sealed-bid auction (10m) → invite the buyer
+5. **Sealed-bid auction:** writer writes with no counterparty → Start auction (10m) → invite the buyer
    → buyer places a sealed bid → after 10 minutes, Close bidding & reveal winner (two wallet prompts).
 
 Expect each decryption to take a few seconds on testnet: it goes through Zama's relayer and KMS, not a local mock.

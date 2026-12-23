@@ -1,6 +1,7 @@
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from 'wagmi';
-import { APP_CHAIN } from '../lib/config';
-import { shortAddr } from '../lib/format';
+import { APP_CHAIN, IS_LOCAL } from '../lib/config';
+import { errorMessage, shortAddr } from '../lib/format';
 
 export function Logo() {
   return (
@@ -11,16 +12,55 @@ export function Logo() {
   );
 }
 
+/** A button that opens a small menu. Closes on a choice, a click elsewhere, or Escape. */
+function Menu({ cls, label, children }: { cls: string; label: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', away);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', away);
+    };
+  }, [open]);
+  return (
+    <div className="menu" ref={ref}>
+      <button className={cls} aria-expanded={open} onClick={() => setOpen(!open)}>
+        {label}
+      </button>
+      {open && (
+        <div className="menu-list" onClick={() => setOpen(false)}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ConnectButton({ size }: { size?: 'lg' }) {
   const { address, chainId, isConnected } = useAccount();
-  const { connect, connectors, isPending } = useConnect();
+  const { connect, connectors, isPending, error } = useConnect();
   const { disconnect } = useDisconnect();
-  const { switchChain } = useSwitchChain();
+  const { switchChain, isPending: isSwitching, error: switchError } = useSwitchChain();
+  const [copied, setCopied] = useState(false);
   const cls = `btn btn-dark${size === 'lg' ? ' btn-lg' : ''}`;
+  const problem = (e: unknown) =>
+    !!e && (
+      <p className={`error small${size === 'lg' ? '' : ' header-note'}`} role="alert">
+        {errorMessage(e)}
+      </p>
+    );
 
   if (!isConnected) {
-    const injected = connectors[0];
-    if (typeof window !== 'undefined' && !(window as { ethereum?: unknown }).ethereum) {
+    // Installed wallets announce themselves by name. The generic one is only a fallback for those that don't.
+    const named = connectors.filter((c) => c.id !== 'injected');
+    const hasWallet = named.length > 0 || !!(window as { ethereum?: unknown }).ethereum;
+    if (!hasWallet) {
       // Phone browsers have no wallet extension: open this page inside the MetaMask app instead.
       if (/Android|iPhone|iPad/i.test(navigator.userAgent)) {
         return (
@@ -35,23 +75,61 @@ export function ConnectButton({ size }: { size?: 'lg' }) {
         </a>
       );
     }
+    if (named.length > 1 && !isPending) {
+      return (
+        <>
+          <Menu cls={cls} label="Connect wallet">
+            {named.map((c) => (
+              <button key={c.uid} onClick={() => connect({ connector: c })}>
+                {c.icon && <img src={c.icon} alt="" width={18} height={18} />} {c.name}
+              </button>
+            ))}
+          </Menu>
+          {problem(error)}
+        </>
+      );
+    }
     return (
-      <button className={cls} disabled={isPending || !injected} onClick={() => connect({ connector: injected })}>
-        {isPending ? 'Connecting…' : 'Connect wallet'}
-      </button>
+      <>
+        <button className={cls} disabled={isPending} onClick={() => connect({ connector: named[0] ?? connectors[0] })}>
+          {isPending ? 'Approve in your wallet…' : 'Connect wallet'}
+        </button>
+        {problem(error)}
+      </>
     );
   }
   if (chainId !== APP_CHAIN.id) {
     return (
-      <button className={cls} onClick={() => switchChain({ chainId: APP_CHAIN.id })}>
-        {size === 'lg' ? `Switch to ${APP_CHAIN.name}` : 'Switch network'}
-      </button>
+      <>
+        <button className={cls} disabled={isSwitching} onClick={() => switchChain({ chainId: APP_CHAIN.id })}>
+          {isSwitching ? 'Approve in your wallet…' : size === 'lg' ? `Switch to ${APP_CHAIN.name}` : 'Switch network'}
+        </button>
+        {problem(switchError)}
+      </>
     );
   }
+  const copy = async () => {
+    await navigator.clipboard.writeText(address ?? '');
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
   return (
-    <button className="btn btn-outline" onClick={() => disconnect()} title="Disconnect">
-      <span className="dot dot-green" /> {shortAddr(address)}
-    </button>
+    <Menu
+      cls="btn btn-outline"
+      label={
+        <>
+          <span className="dot dot-green" /> {copied ? 'Address copied' : shortAddr(address)}
+        </>
+      }
+    >
+      <button onClick={copy}>Copy address</button>
+      {!IS_LOCAL && (
+        <a href={`https://testnet.bscscan.com/address/${address}`} target="_blank" rel="noreferrer">
+          View on BscScan ↗
+        </a>
+      )}
+      <button onClick={() => disconnect()}>Disconnect</button>
+    </Menu>
   );
 }
 

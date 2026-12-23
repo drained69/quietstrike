@@ -117,7 +117,7 @@ export function nowLine(p: NowInput): { who: Who; text: string } {
           };
         return {
           who: 'you',
-          text: 'Not offered to anyone yet. Share the terms with a buyer, or start a sealed-bid auction.',
+          text: 'Not offered to anyone yet. Pick a buyer, or start a sealed-bid auction.',
         };
       }
       if (p.role === 'buyer')

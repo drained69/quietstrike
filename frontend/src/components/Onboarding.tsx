@@ -36,9 +36,9 @@ const min = (a: bigint, b: bigint) => (a < b ? a : b);
 /**
  * The guided path through the desk. Before setup: get gas, then one button that runs the other four steps in
  * order. After setup: the three things a user can do next. `compact` is a one-line reminder for the other tabs,
- * shown only while setup is unfinished.
+ * shown only while setup is unfinished. `waiting` is how many options need this wallet to act.
  */
-export function Onboarding({ compact }: { compact: boolean }) {
+export function Onboarding({ compact, waiting }: { compact: boolean; waiting: number }) {
   const { address } = useAccount();
   const permit = usePermit();
   const tx = useTx();
@@ -230,6 +230,17 @@ export function Onboarding({ compact }: { compact: boolean }) {
             Read the docs
           </a>
         </div>
+        {waiting > 0 && (
+          <a className="setup-strip" href="#book">
+            <span>
+              <b>
+                {waiting} option{waiting === 1 ? '' : 's'}
+              </b>{' '}
+              waiting for you
+            </span>
+            <span>Open →</span>
+          </a>
+        )}
         {HAS_DEMO && (
           <div className="demo-strip">
             <div>
@@ -253,8 +264,8 @@ export function Onboarding({ compact }: { compact: boolean }) {
           <a className="path" href="#write">
             <strong>Write an option →</strong>
             <span className="small">
-              Lock cBTC (call) or cUSDC (put) and set an encrypted strike and premium. Name a buyer, or leave it open
-              for an RFQ or a sealed-bid auction.
+              Lock cBTC (call) or cUSDC (put) and set an encrypted strike and premium. Then offer it to a buyer you
+              choose, or run a sealed-bid auction.
             </span>
           </a>
           <div className="path">

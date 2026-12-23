@@ -192,14 +192,14 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 [
                   'Chosen buyers (RFQ)',
                   <>
-                    Leave the buyer empty, then <b>Share terms</b> with each address. The first to pay gets it
+                    Leave the buyer empty, then <b>Offer to this buyer</b> for each address. The first to pay gets it
                   </>,
                   'Everyone you share with',
                 ],
                 [
                   'Sealed-bid auction',
                   <>
-                    Leave the buyer empty, <b>Start sealed-bid auction</b>, then <b>Invite bidder</b>
+                    Leave the buyer empty, <b>Start auction</b>, then <b>Invite</b> each bidder
                   </>,
                   'Nobody. It becomes your secret reserve',
                 ],
@@ -223,7 +223,7 @@ const GROUPS: { name: string; sections: Section[] }[] = [
             </p>
             <ol>
               <li>
-                Open the row and check that the collateral says <b>funded in full</b>. An unfunded offer can never
+                Open the row and check that the collateral says <b>locked in full</b>. An unfunded offer can never
                 activate.
               </li>
               <li>
@@ -308,7 +308,8 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 you shield and unshield are public; what you do in between is not.
               </li>
               <li>
-                <b>Faucet</b> gives you more test tokens. The mBTC faucet serves each wallet once an hour.
+                <b>Get test mBTC</b> and <b>Get test USDC</b> give you more test tokens. The mBTC faucet serves each
+                wallet once an hour.
               </li>
               <li>
                 <b>Lock</b> removes this browser&apos;s decryption key. Sign the permit again to see your data.
@@ -327,19 +328,19 @@ const GROUPS: { name: string; sections: Section[] }[] = [
             </p>
             <ul>
               <li>
-                <b>Delegate view access</b> lets one wallet read your option terms and balances for 7, 30 or 90 days.
-                You can revoke it at any time.
+                <b>Give view access</b> lets one wallet read your option terms and balances for 7, 30 or 90 days. You
+                can revoke it at any time.
               </li>
               <li>
-                <b>Read a book delegated to you</b> is the other side: enter the wallet that delegated to you.
+                <b>Read a book shared with you</b> is the other side: enter the wallet that gave you access.
               </li>
               <li>
                 <b>cBTC observer</b> lets one address see your cBTC balance and transfers.
               </li>
             </ul>
             <p>
-              After an option closes, writer and holder can also both select <b>Disclose terms</b> to publish them with
-              a proof anyone can check. A writer can do this alone for an offer they cancelled.
+              After an option closes, writer and holder can also both select <b>Make terms public</b> to publish them
+              with a proof anyone can check. A writer can do this alone for an offer they cancelled.
             </p>
           </>
         ),

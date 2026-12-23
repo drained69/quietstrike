@@ -88,9 +88,10 @@ export function errorMessage(e: unknown): string {
   const msg = (err.shortMessage ?? err.message ?? String(e)).split('\n')[0];
   // Zama ACL refusals quote full handles and addresses; say what it means instead.
   if (/not entitled to decrypt|needs an on-chain ACL grant/i.test(msg)) {
-    return 'This wallet has no ACL access to one of these values yet.';
+    return 'This wallet has not been given access to one of these values.';
   }
-  if (/user rejected|denied transaction/i.test(msg)) return 'Rejected in the wallet.';
+  if (/user rejected|denied transaction/i.test(msg)) return 'You declined this in your wallet. Try again when ready.';
+  if (/already pending/i.test(msg)) return 'Your wallet already has a request open. Open the wallet to finish it.';
   if (/insufficient funds|exceeds the balance of the account/i.test(msg)) {
     return 'Not enough tBNB for gas. Get some from the BNB Chain testnet faucet.';
   }

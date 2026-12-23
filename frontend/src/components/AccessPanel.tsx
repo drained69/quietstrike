@@ -5,11 +5,12 @@ import {
   useRevokeDelegation,
 } from '@zama-fhe/react-sdk';
 import { useState } from 'react';
-import { type Address, type Hex, getAddress, isAddress, zeroAddress } from 'viem';
+import { type Address, type Hex, isAddress, zeroAddress } from 'viem';
 import { useAccount, useReadContract, useReadContracts } from 'wagmi';
 import { ADDR, OBSERVER_ABI, OPTIONS_ABI } from '../lib/deployment';
 import { errorMessage, formatUnits6, shortAddr } from '../lib/format';
 import { useTx } from '../lib/useTx';
+import { AddressField, checkAddress } from './AddressField';
 import { TxStatus } from './TxStatus';
 
 const DAY = 86_400_000;
@@ -29,7 +30,7 @@ export function AccessPanel() {
         <span className="tag">Zama ACL</span>
       </div>
       <p className="muted small">
-        Share read access without making anything public. Grants live in Zama's on-chain ACL and expire or can be
+        Let someone read your positions without making anything public. Access is enforced on-chain by Zama and can be
         revoked.
       </p>
       <div className="access-grid">
@@ -48,12 +49,41 @@ const SCOPES: { label: string; address: Address }[] = [
   { label: 'cUSDC balance', address: ADDR.cUSDC },
 ];
 
+/** Wallets given access from this browser, so revoking never depends on having kept the address somewhere. */
+function useSavedDelegates(owner?: Address) {
+  const key = `quietstrike:delegates:${owner}`;
+  const [saved, setSaved] = useState<Address[]>(() => {
+    try {
+      const list: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+      return Array.isArray(list) ? list.filter((x): x is Address => typeof x === 'string' && isAddress(x)) : [];
+    } catch {
+      return [];
+    }
+  });
+  const save = (next: Address[]) => {
+    setSaved(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      /* private browsing: remembered until the page closes */
+    }
+  };
+  return {
+    saved,
+    add: (who: Address) => save([who, ...saved.filter((x) => x !== who)]),
+    remove: (who: Address) => save(saved.filter((x) => x !== who)),
+  };
+}
+
 function Delegate() {
   const { address } = useAccount();
   const tx = useTx();
   const [to, setTo] = useState('');
   const [days, setDays] = useState(30);
-  const delegate = isAddress(to) ? getAddress(to) : undefined;
+  const { address: delegate, issue } = checkAddress(to, [
+    [address, 'This is your own wallet. You can already read everything.'],
+  ]);
+  const { saved, add, remove } = useSavedDelegates(address);
 
   const d0 = useDelegateDecryption(SCOPES[0].address);
   const d1 = useDelegateDecryption(SCOPES[1].address);
@@ -70,8 +100,9 @@ function Delegate() {
   const grant = () =>
     tx
       .run(
-        `Delegate decryption to ${shortAddr(delegate)} for ${days} days (3 ACL transactions)`,
+        `Give ${shortAddr(delegate)} access for ${days} days (3 confirmations)`,
         async () => {
+          add(delegate!); // before the first transaction: a half-finished grant must stay easy to revoke
           const expirationDate = new Date(Date.now() + days * DAY);
           for (const m of [d0, d1, d2]) await m.mutateAsync({ delegateAddress: delegate!, expirationDate });
           await status.refetch();
@@ -83,9 +114,10 @@ function Delegate() {
   const revoke = () =>
     tx
       .run(
-        `Revoke ${shortAddr(delegate)}`,
+        `Revoke ${shortAddr(delegate)} (3 confirmations)`,
         async () => {
           for (const m of [r0, r1, r2]) await m.mutateAsync({ delegateAddress: delegate! });
+          remove(delegate!);
           await status.refetch();
         },
         { refresh: true },
@@ -95,16 +127,12 @@ function Delegate() {
   const active = status.data?.isActive;
   return (
     <div className="access-item">
-      <div className="access-title">Delegate view access</div>
+      <div className="access-title">Give view access</div>
       <p className="muted small">
-        A risk officer or auditor can decrypt your option terms and balances, through Zama's ACL, until expiry.
+        Let an auditor or risk officer read your option terms and balances until a date you choose. They can't move
+        funds.
       </p>
-      <input
-        className="input mono"
-        placeholder="0x… delegate"
-        value={to}
-        onChange={(e) => setTo(e.target.value.trim())}
-      />
+      <AddressField label="Auditor's address" value={to} issue={issue} onChange={setTo} />
       <fieldset className="access-row" disabled={tx.state.status === 'pending'}>
         <div className="seg">
           {[7, 30, 90].map((n) => (
@@ -113,8 +141,8 @@ function Delegate() {
             </button>
           ))}
         </div>
-        <button className="btn btn-dark btn-sm" disabled={!delegate || delegate === address} onClick={grant}>
-          Delegate
+        <button className="btn btn-dark btn-sm" disabled={!delegate} onClick={grant}>
+          {active ? 'Extend access' : 'Give access'}
         </button>
         {active && (
           <button className="btn btn-outline btn-sm" onClick={revoke}>
@@ -122,11 +150,21 @@ function Delegate() {
           </button>
         )}
       </fieldset>
+      {saved.length > 0 && (
+        <div className="small muted">
+          Given from this browser:{' '}
+          {saved.map((who) => (
+            <button key={who} className="btn-link mono saved" onClick={() => setTo(who)}>
+              {shortAddr(who)}
+            </button>
+          ))}
+        </div>
+      )}
       {delegate && status.data && (
         <div className="mono small muted">
           {active
-            ? `active until ${new Date(Number(status.data.expiryTimestamp) * 1000).toLocaleDateString()}`
-            : 'no active delegation'}
+            ? `has access until ${new Date(Number(status.data.expiryTimestamp) * 1000).toLocaleDateString()}`
+            : 'no access right now'}
         </div>
       )}
       <TxStatus state={tx.state} />
@@ -145,7 +183,7 @@ type Terms = {
 
 function DelegateView() {
   const [from, setFrom] = useState('');
-  const delegator = isAddress(from) ? getAddress(from) : undefined;
+  const { address: delegator, issue } = checkAddress(from);
   const decrypt = useDelegatedDecryptValues();
 
   const count = useReadContract({
@@ -189,14 +227,14 @@ function DelegateView() {
   };
   return (
     <div className="access-item">
-      <div className="access-title">Read a book delegated to you</div>
-      <p className="muted small">Decrypts another wallet's option terms with your own key, if they delegated to you.</p>
-      <input
-        className="input mono"
-        placeholder="0x… delegator"
+      <div className="access-title">Read a book shared with you</div>
+      <p className="muted small">If another wallet gave you access, enter its address to read its options here.</p>
+      <AddressField
+        label="Address of the wallet that gave you access"
         value={from}
-        onChange={(e) => {
-          setFrom(e.target.value.trim());
+        issue={issue}
+        onChange={(v) => {
+          setFrom(v);
           decrypt.reset(); // never show one wallet's result under another
         }}
       />
@@ -210,7 +248,9 @@ function DelegateView() {
             ? 'Decrypting…'
             : book.length
               ? `Decrypt ${book.length} position${book.length === 1 ? '' : 's'}`
-              : 'Decrypt positions'}
+              : delegator && reads.data
+                ? 'No positions found'
+                : 'Decrypt positions'}
         </button>
       </div>
       {decrypt.error && <div className="error small">{errorMessage(decrypt.error)}</div>}
@@ -233,6 +273,7 @@ function Observer() {
   const { address } = useAccount();
   const tx = useTx();
   const [to, setTo] = useState('');
+  const { address: target, issue } = checkAddress(to);
   const current = useReadContract({
     address: ADDR.cBTC,
     abi: OBSERVER_ABI,
@@ -254,16 +295,11 @@ function Observer() {
     <div className="access-item">
       <div className="access-title">cBTC observer</div>
       <p className="muted small">
-        ERC-7984 observer access: one auditor sees your cBTC balance and every transfer in or out of it.
+        Name one wallet that can see your cBTC balance and every transfer in or out of it. Remove it any time.
       </p>
-      <input
-        className="input mono"
-        placeholder="0x… observer"
-        value={to}
-        onChange={(e) => setTo(e.target.value.trim())}
-      />
+      <AddressField label="Observer's address" value={to} issue={issue} onChange={setTo} />
       <fieldset className="access-row" disabled={tx.state.status === 'pending'}>
-        <button className="btn btn-dark btn-sm" disabled={!isAddress(to)} onClick={() => set(getAddress(to))}>
+        <button className="btn btn-dark btn-sm" disabled={!target} onClick={() => set(target!)}>
           Set observer
         </button>
         {obs && obs !== zeroAddress && (

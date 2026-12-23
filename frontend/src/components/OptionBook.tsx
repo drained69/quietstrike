@@ -16,6 +16,7 @@ import { useDeskApproval } from '../lib/useDeskApproval';
 import { useTx } from '../lib/useTx';
 import { Countdown } from './Countdown';
 import { usePermit } from './Desk';
+import { AddressField, checkAddress } from './AddressField';
 import { TxStatus } from './TxStatus';
 import { Term } from './Term';
 import { type Role, STAGE_LABEL, STATUS, dealSentence, lifecycleStep, nowLine } from '../lib/explain';
@@ -134,10 +135,15 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
       { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'premiumViewers', args: [id] },
     ]),
     batchSize: 16_384, // calldata bytes per multicall: about 25 options per RPC request instead of 2
-    query: { enabled: n > 0 && !!address, refetchInterval: 12_000 },
+    // A new option anywhere changes this list. Keep showing the current rows until the longer list arrives: unmounting
+    // them would drop half-typed addresses and the progress of a transaction in flight.
+    query: { enabled: n > 0 && !!address, refetchInterval: 12_000, placeholderData: keepPreviousData },
   });
+  // Numbered from the data itself, which can be one option behind the count while the longer list loads.
+  const loaded = (reads.data?.length ?? 0) / READS;
+  const loadedIds = Array.from({ length: loaded }, (_, i) => BigInt(loaded - i));
 
-  const rows = ids
+  const rows = loadedIds
     .map((id, i) => {
       const at = (k: number) => reads.data?.[i * READS + k]?.result;
       return {
@@ -165,7 +171,7 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
     );
 
   // Expired options whose collateral is still in escrow, across the whole book. Anyone may settle them.
-  const settleable = ids.filter((_, i) => {
+  const settleable = loadedIds.filter((_, i) => {
     const o = reads.data?.[i * READS]?.result as OptionView | undefined;
     return !!o && (STATUS[o.status] === 'Active' || STATUS[o.status] === 'Open') && now >= Number(o.expiry);
   });
@@ -175,11 +181,14 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
       ? `Settle ${settleNow.length} of ${settleable.length} expired`
       : `Settle ${settleable.length} expired`;
 
+  const failed = (count.isError && !count.data) || (reads.isError && !reads.data);
+  const loading = !failed && (count.data === undefined || (n > 0 && !reads.data));
+
   return (
     <div className="book" id="book">
       <div className="book-head">
         <h3 className="mono-title">Option book</h3>
-        {settleable.length > 0 && (
+        {filter === 'all' && settleable.length > 0 && (
           <button
             className="btn btn-outline btn-sm"
             title={`Return expired collateral to its writers, up to ${SETTLE_BATCH} options per transaction. Anyone may do this.`}
@@ -200,10 +209,10 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
         )}
         <div className="seg">
           <button className={filter === 'mine' ? 'on' : ''} onClick={() => setFilter('mine')}>
-            Mine & offered to me
+            My options
           </button>
           <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
-            Everything on-chain
+            Everyone's
           </button>
         </div>
       </div>
@@ -235,14 +244,23 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
       </div>
       {rows.length === 0 && (
         <div className="book-empty muted">
-          {n === 0 ? (
+          {loading ? (
+            'Loading options…'
+          ) : failed ? (
+            <>
+              Couldn't reach BSC testnet.{' '}
+              <button className="btn-link" onClick={() => void (count.isError ? count.refetch() : reads.refetch())}>
+                Try again
+              </button>
+            </>
+          ) : n === 0 ? (
             'No options written yet. Write the first one in the Write tab.'
           ) : (
             <>
               Nothing for this wallet yet. <a href="#start">Get a demo call</a>, <a href="#write">write an option</a>,
               or send your address to a writer so they can offer you one.{' '}
               <button className="btn-link" onClick={() => setFilter('all')}>
-                Browse everything on-chain
+                See everyone's options
               </button>
             </>
           )}
@@ -294,7 +312,8 @@ function OptionRow({
   const [shareTo, setShareTo] = useState('');
   const [bidAmount, setBidAmount] = useState('');
   const [windowSecs, setWindowSecs] = useState(WINDOWS[1].secs);
-  const [bidError, setBidError] = useState('');
+  // An action that can't be undone, waiting for a second click.
+  const [asking, setAsking] = useState<{ text: string; yes: string; go: () => void }>();
 
   const isWriter = same(o.writer, address);
   const isHolder = same(o.holder, address);
@@ -413,9 +432,7 @@ function OptionRow({
           amount,
           data: callData(action, id),
         }),
-      {
-        refresh: true,
-      },
+      { refresh: true, encrypts: true },
     );
   };
   /** Pay, then confirm. The purchase handle only exists once the payment is mined, so read it back first. */
@@ -438,19 +455,19 @@ function OptionRow({
 
   /** Sealed bid: the encrypted amount goes to the contract with confidentialTransferAndCall. A bid under the
    *  secret reserve comes straight back from the token, and nobody, the writer included, can read it. */
-  const placeBid = () => {
-    setBidError('');
-    let amount: bigint;
+  let bid: bigint | undefined;
+  let bidIssue = '';
+  if (bidAmount) {
     try {
-      amount = parseUnits6(bidAmount);
+      bid = parseUnits6(bidAmount);
+      if (bid === 0n) bidIssue = 'Enter a bid above zero.';
     } catch (e) {
-      return setBidError(errorMessage(e));
+      bidIssue = errorMessage(e);
     }
-    if (amount === 0n) return setBidError('Enter a bid above zero.');
-    if (lacks(amount, balQuote.data)) {
-      return setBidError(`You have ${formatUnits6(balQuote.data)} cUSDC shielded. Shield more to bid this much.`);
-    }
-    payAndCall('Place sealed bid (encrypted)', amount, ACTION_BID).catch(() => {});
+  }
+  const shortBid = lacks(bid, balQuote.data);
+  const placeBid = () => {
+    payAndCall('Place sealed bid (encrypted)', bid!, ACTION_BID).catch(() => {});
   };
 
   /** Fetch the KMS-signed winner address and let the contract verify it. */
@@ -504,7 +521,7 @@ function OptionRow({
           ? 'bid'
           : status === 'Pending' && (isWriter || isPendingBuyer)
             ? 'confirm'
-            : status === 'Active' && isHolder && !expired && exercised !== true
+            : status === 'Active' && isHolder && !expired && (exercised === false || !permit.hasPermit)
               ? 'exercise'
               : status === 'Auction' && !biddingOpen && (isWriter || hasBid)
                 ? 'close bidding'
@@ -512,7 +529,7 @@ function OptionRow({
                   ? 'settle'
                   : auction?.settled && hasBid
                     ? 'withdraw bid'
-                    : (status === 'Active' || status === 'Open') && expired && isParty
+                    : (status === 'Active' || status === 'Open') && expired && isWriter && exercised !== true
                       ? 'settle'
                       : status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned && funded
                         ? 'find a buyer'
@@ -578,6 +595,23 @@ function OptionRow({
           taken: o.holder !== zeroAddress,
         })
       : undefined;
+  // Selling: a buyer the writer picks, or an auction. Showing anyone the premium rules the auction out for good,
+  // because its reserve would no longer be secret.
+  const selling = status === 'Open' && isWriter && !expired && funded !== false;
+  const canAuction = selling && o.taker === zeroAddress && !auctioned && premiumViewers === 0n;
+  const windows = WINDOWS.filter((w) => now + w.secs < Number(o.expiry));
+  const windowPick = windows.find((w) => w.secs === windowSecs) ?? windows[windows.length - 1];
+  const target = checkAddress(shareTo, [
+    [address, 'This is your own wallet. Enter someone else’s.'],
+    [isHolder ? o.writer : undefined, 'The writer can’t hold their own option. Pick another wallet.'],
+    [ADDR.options, 'This is the options contract, not a wallet.'],
+  ]);
+  /** Send to the typed address, and clear the field once it worked. */
+  const callTarget = (label: string, functionName: string) =>
+    send(label, functionName, [id, target.address!])
+      .then(() => setShareTo(''))
+      .catch(() => {});
+  const shieldMore = <a href="#wallet">Shield more in Wallet →</a>;
   const step = exercised === true ? 3 : lifecycleStep(status);
   const STEPS = [
     auctioned ? 'Auction' : 'Offered',
@@ -676,9 +710,16 @@ function OptionRow({
             <div>
               <span>holder</span> {o.holder === zeroAddress ? '—' : shortAddr(o.holder)}
             </div>
-            <div>
-              <span>counterparty</span> {o.taker === zeroAddress ? 'RFQ' : shortAddr(o.taker)}
-            </div>
+            {o.holder === zeroAddress && (
+              <div>
+                <span>buyer</span>{' '}
+                {o.pendingBuyer !== zeroAddress
+                  ? shortAddr(o.pendingBuyer)
+                  : o.taker === zeroAddress
+                    ? 'not chosen yet'
+                    : shortAddr(o.taker)}
+              </div>
+            )}
             {sellable && (
               <div>
                 <span>collateral</span>{' '}
@@ -694,9 +735,11 @@ function OptionRow({
                     <span className="muted">checking…</span>
                   )
                 ) : funded ? (
-                  <span className="ok-text">funded in full ✓ (public, KMS-verified)</span>
+                  <span className="ok-text" title="Public, and checked with a signed proof from Zama's key network">
+                    locked in full ✓
+                  </span>
                 ) : (
-                  <span className="error">not funded: can never activate</span>
+                  <span className="error">never arrived</span>
                 )}
               </div>
             )}
@@ -712,79 +755,147 @@ function OptionRow({
                     ? enc(o.collateralBase, '')
                     : enc(isCall ? o.collateralBase : o.collateralQuote, isCall ? 'cBTC' : 'cUSDC')}
                 </div>
-                <div>
-                  <span>exercised</span>{' '}
-                  {reveal && exercised !== undefined ? String(exercised) : <span className="cipher">ebool</span>}
-                </div>
+                {o.holder !== zeroAddress && (
+                  <div>
+                    <span>exercised</span>{' '}
+                    {reveal && exercised !== undefined ? (
+                      exercised ? (
+                        'yes'
+                      ) : (
+                        'no'
+                      )
+                    ) : (
+                      <span className="muted">encrypted</span>
+                    )}
+                  </div>
+                )}
               </>
             )}
           </div>
 
-          <fieldset className="detail-actions" disabled={busy}>
+          {asking && (
+            <div className="ask" role="alertdialog" aria-label="Please confirm">
+              <p>{asking.text}</p>
+              <button
+                className="btn btn-dark btn-sm"
+                autoFocus
+                onClick={() => {
+                  setAsking(undefined);
+                  asking.go();
+                }}
+              >
+                {asking.yes}
+              </button>
+              <button className="btn btn-outline btn-sm" onClick={() => setAsking(undefined)}>
+                Go back
+              </button>
+            </div>
+          )}
+          <fieldset className="detail-actions" disabled={busy} hidden={!!asking}>
             {canSeeTerms && !reveal && (
               <button className="btn btn-outline btn-sm" onClick={doReveal} disabled={permit.isGranting}>
                 Decrypt terms
               </button>
             )}
-            {!canSeeTerms && !disclosed && (
-              <span className="muted small">Terms are encrypted. You have no ACL access.</span>
-            )}
             {clear.error && <span className="error small">{errorMessage(clear.error)}</span>}
 
-            {((status === 'Open' && !expired) || biddingOpen) && isWriter && (
-              <>
-                <input
-                  className="input input-sm mono"
-                  placeholder="0x… market maker"
-                  value={shareTo}
-                  onChange={(e) => setShareTo(e.target.value.trim())}
-                />
-                <button
-                  className="btn btn-outline btn-sm"
-                  disabled={!isAddress(shareTo)}
-                  onClick={() =>
-                    call(biddingOpen ? 'Invite bidder (grant ACL)' : 'Share terms (grant ACL)', 'shareTerms', [
-                      id,
-                      getAddress(shareTo),
-                    ])
-                  }
-                >
-                  {biddingOpen ? 'Invite bidder' : 'Share terms'}
-                </button>
-              </>
+            {selling && (
+              <div className={canAuction ? 'sell sell-two' : 'sell'}>
+                <div className="sell-card">
+                  <strong>
+                    {premiumViewers > 0n || o.taker !== zeroAddress ? 'Offer to another buyer' : 'Pick a buyer'}
+                  </strong>
+                  <p className="small">
+                    They can read the terms and buy at{' '}
+                    {premium === undefined ? 'your premium' : `${formatUnits6(premium)} cUSDC`}. First to pay gets it.
+                  </p>
+                  <AddressField label="Buyer's address" value={shareTo} issue={target.issue} onChange={setShareTo} />
+                  <button
+                    className="btn btn-dark btn-sm"
+                    disabled={!target.address}
+                    onClick={() =>
+                      setAsking({
+                        text: `${shortAddr(target.address)} will be able to read this offer's terms for good.${canAuction ? ' You also won’t be able to auction it afterwards.' : ''}`,
+                        yes: 'Yes, offer it',
+                        go: () => void callTarget(`Offer to ${shortAddr(target.address)}`, 'shareTerms'),
+                      })
+                    }
+                  >
+                    Offer to this buyer
+                  </button>
+                </div>
+                {canAuction && (
+                  <div className="sell-card">
+                    <strong>Or run a sealed-bid auction</strong>
+                    <p className="small">
+                      Buyers you invite bid in secret. Your premium becomes the hidden minimum. You invite them after it
+                      starts.
+                    </p>
+                    {windowPick ? (
+                      <>
+                        <div className="sell-window small">
+                          Bidding stays open for
+                          <div className="seg seg-sm">
+                            {windows.map((w) => (
+                              <button
+                                key={w.label}
+                                className={windowPick.secs === w.secs ? 'on' : ''}
+                                aria-pressed={windowPick.secs === w.secs}
+                                onClick={() => setWindowSecs(w.secs)}
+                              >
+                                {w.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <button
+                          className="btn btn-outline btn-sm"
+                          onClick={() =>
+                            call('Start sealed-bid auction', 'startAuction', [
+                              id,
+                              BigInt(Math.floor(now) + windowPick.secs),
+                            ])
+                          }
+                        >
+                          Start auction
+                        </button>
+                      </>
+                    ) : (
+                      <p className="small muted">This option expires too soon to auction.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            {biddingOpen && isWriter && (
+              <div className="sell">
+                <div className="sell-card">
+                  <strong>Invite bidders</strong>
+                  <p className="small">They can read the option's terms, but not your minimum or anyone's bid.</p>
+                  <AddressField label="Bidder's address" value={shareTo} issue={target.issue} onChange={setShareTo} />
+                  <button
+                    className="btn btn-dark btn-sm"
+                    disabled={!target.address}
+                    onClick={() => callTarget(`Invite ${shortAddr(target.address)} to bid`, 'shareTerms')}
+                  >
+                    Invite
+                  </button>
+                </div>
+              </div>
             )}
             {status === 'Open' && isWriter && !expired && (
-              <>
-                {o.taker === zeroAddress && !auctioned && premiumViewers === 0n && (
-                  <>
-                    <div className="seg seg-sm">
-                      {WINDOWS.map((w) => (
-                        <button
-                          key={w.label}
-                          className={windowSecs === w.secs ? 'on' : ''}
-                          disabled={now + w.secs >= Number(o.expiry)}
-                          onClick={() => setWindowSecs(w.secs)}
-                        >
-                          {w.label}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      className="btn btn-dark btn-sm"
-                      title="Your premium becomes a secret reserve. Start before inviting makers so they never see it."
-                      disabled={now + windowSecs >= Number(o.expiry)}
-                      onClick={() =>
-                        call('Start sealed-bid auction', 'startAuction', [id, BigInt(Math.floor(now) + windowSecs)])
-                      }
-                    >
-                      Start sealed-bid auction
-                    </button>
-                  </>
-                )}
-                <button className="btn btn-outline btn-sm" onClick={() => call('Cancel offer', 'cancelOffer', [id])}>
-                  Cancel
-                </button>
-              </>
+              <button
+                className={`btn btn-sm ${funded === false ? 'btn-dark' : 'btn-outline'}`}
+                onClick={() =>
+                  setAsking({
+                    text: 'Cancel this offer? Your collateral comes back, and nobody can buy it any more.',
+                    yes: 'Yes, cancel the offer',
+                    go: () => void call('Cancel offer', 'cancelOffer', [id]),
+                  })
+                }
+              >
+                Cancel offer
+              </button>
             )}
             {status === 'Auction' && auction && (
               <span className="tag">
@@ -798,16 +909,26 @@ function OptionRow({
                   <input
                     className="input input-sm"
                     placeholder="your bid"
+                    aria-label="Your bid in cUSDC"
                     inputMode="decimal"
                     value={bidAmount}
                     onChange={(e) => setBidAmount(e.target.value)}
                   />
                   <em>cUSDC</em>
                 </div>
-                <button className="btn btn-dark btn-sm" disabled={!bidAmount} onClick={placeBid}>
+                <button
+                  className="btn btn-dark btn-sm"
+                  disabled={bid === undefined || !!bidIssue || shortBid}
+                  onClick={placeBid}
+                >
                   Place sealed bid
                 </button>
-                {bidError && <span className="error small">{bidError}</span>}
+                {bidIssue && <span className="error small">{bidIssue}</span>}
+                {shortBid && (
+                  <span className="error small">
+                    You have {formatUnits6(balQuote.data)} cUSDC shielded. {shieldMore}
+                  </span>
+                )}
               </>
             )}
             {hasBid && (status === 'Auction' || status === 'Awarding') && (
@@ -850,8 +971,7 @@ function OptionRow({
             )}
             {status === 'Open' && approved && !isWriter && !expired && shortPremium && (
               <span className="error small">
-                You have {formatUnits6(balQuote.data)} cUSDC shielded. Shield at least {formatUnits6(premium)} cUSDC to
-                buy.
+                You have {formatUnits6(balQuote.data)} cUSDC shielded and need {formatUnits6(premium)}. {shieldMore}
               </span>
             )}
             {status === 'Pending' && (
@@ -865,13 +985,7 @@ function OptionRow({
                 <button
                   className="btn btn-dark btn-sm"
                   disabled={exerciseCost === undefined || desk.isLoading || shortExercise}
-                  title={
-                    exerciseCost === undefined
-                      ? 'Decrypt the terms first'
-                      : shortExercise
-                        ? `Shield at least ${formatUnits6(exerciseCost)} ${payUnit} first`
-                        : undefined
-                  }
+                  title={exerciseCost === undefined ? 'Decrypt the terms first' : undefined}
                   onClick={exercise}
                 >
                   Exercise ·{' '}
@@ -879,45 +993,66 @@ function OptionRow({
                     ? permit.hasPermit
                       ? 'decrypting…'
                       : 'decrypt first'
-                    : shortExercise
-                      ? `need ${formatUnits6(exerciseCost)} ${payUnit} shielded`
-                      : `${isCall ? 'pay' : 'deliver'} ${formatUnits6(exerciseCost)} ${payUnit}`}
+                    : `${isCall ? 'pay' : 'deliver'} ${formatUnits6(exerciseCost)} ${payUnit}`}
                 </button>
-                <input
-                  className="input input-sm mono"
-                  placeholder="0x… new holder"
-                  value={shareTo}
-                  onChange={(e) => setShareTo(e.target.value.trim())}
-                />
-                <button
-                  className="btn btn-outline btn-sm"
-                  disabled={!isAddress(shareTo)}
-                  onClick={() => call('Transfer position', 'transferPosition', [id, getAddress(shareTo)])}
-                >
-                  Transfer
-                </button>
+                {shortExercise && (
+                  <span className="error small">
+                    You have {formatUnits6(isCall ? balQuote.data : balBase.data)} {payUnit} shielded and need{' '}
+                    {formatUnits6(exerciseCost)}. {shieldMore}
+                  </span>
+                )}
+                <details className="why more-actions">
+                  <summary>Give this option to another wallet</summary>
+                  <div className="more-row">
+                    <AddressField
+                      label="New holder's address"
+                      value={shareTo}
+                      issue={target.issue}
+                      onChange={setShareTo}
+                    />
+                    <button
+                      className="btn btn-outline btn-sm"
+                      disabled={!target.address}
+                      onClick={() =>
+                        setAsking({
+                          text: `Give option #${id} to ${target.address}? You get nothing in return and can’t undo it.`,
+                          yes: 'Yes, transfer it',
+                          go: () => void callTarget(`Transfer to ${shortAddr(target.address)}`, 'transferPosition'),
+                        })
+                      }
+                    >
+                      Transfer
+                    </button>
+                  </div>
+                </details>
               </>
             )}
             {(status === 'Settled' || status === 'Cancelled') &&
               isParty &&
               !disclosed &&
               (consented ? (
-                <span className="tag">disclosure agreed · waiting for counterparty</span>
+                <span className="tag">you agreed to publish · waiting for the other side</span>
               ) : (
                 <button
                   className="btn btn-outline btn-sm"
-                  onClick={() => call('Agree to disclose terms publicly', 'discloseTerms', [id])}
+                  onClick={() =>
+                    setAsking({
+                      text: `Publish the type, size, strike and premium? ${o.holder === zeroAddress ? 'Everyone' : 'Once both sides agree, everyone'} can read them, for good.`,
+                      yes: 'Yes, I agree',
+                      go: () => void call('Agree to publish the terms', 'discloseTerms', [id]),
+                    })
+                  }
                 >
-                  Disclose terms
+                  Make terms public
                 </button>
               ))}
-            {disclosed && <span className="tag tag-green">terms public (KMS-verified)</span>}
+            {disclosed && <span className="tag tag-green">terms are public</span>}
             {(status === 'Active' || status === 'Open') && expired && (
               <button
                 className="btn btn-outline btn-sm"
                 onClick={() => call('Settle: return collateral', 'settle', [id])}
               >
-                Settle
+                Settle & return collateral
               </button>
             )}
           </fieldset>
@@ -932,8 +1067,8 @@ function OptionRow({
               {status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned && (
                 <p className="muted small">
                   {premiumViewers === 0n
-                    ? 'Two ways to sell: share terms with chosen makers, who can buy at your premium, or start a sealed-bid auction first and invite makers to it, so your premium becomes a reserve they never see.'
-                    : 'You shared the premium with a maker, so this offer can no longer be auctioned: its reserve would not be secret. Share terms with more makers, or cancel.'}
+                    ? 'Pick a buyer and they see your premium, so it can no longer be a secret minimum. That is why an auction has to start before anyone is invited.'
+                    : 'Someone can already read your premium, so this offer can no longer be auctioned: its minimum would not be secret. Offer it to more buyers, or cancel.'}
                 </p>
               )}
               {(status === 'Auction' || status === 'Awarding') && (
