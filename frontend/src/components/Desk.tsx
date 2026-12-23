@@ -75,7 +75,6 @@ function useTab() {
 }
 
 function Tabs() {
-  useEncryptionKey(); // start the download now, not when someone clicks Buy
   const tab = useTab();
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' }); // not returned: newer browsers give back a promise
@@ -126,6 +125,7 @@ function Tabs() {
 }
 
 export function Desk() {
+  useEncryptionKey(); // start the download now, not when someone clicks Buy
   const { isConnected, address, chainId } = useAccount();
 
   return (

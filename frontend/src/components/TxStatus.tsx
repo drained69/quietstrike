@@ -11,7 +11,7 @@ function Line({ state }: { state: TxState }) {
   const keyReady = useEncryptionKey();
   const hint =
     state.encrypts && !keyReady
-      ? 'Downloading the encryption key first. Once per visit, up to a minute on a slow connection'
+      ? 'Still downloading the encryption tools (about 8 MB). This can take a minute or two on a slow connection'
       : (state.hint ?? 'Working…');
   return (
     <>

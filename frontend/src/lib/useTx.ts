@@ -16,6 +16,7 @@ export type TxState = {
 };
 
 const IN_WALLET = 'Confirm in your wallet';
+const ENCRYPTING = 'Encrypting on your device, then your wallet will ask you to confirm';
 const MAYBE_WALLET = 'Confirm in your wallet when it asks';
 const MINING = 'Waiting for the network, usually a few seconds';
 
@@ -79,7 +80,7 @@ export function useTx() {
       setState({
         status: 'pending',
         label,
-        hint: opts?.hint ?? (opts?.refresh ? MAYBE_WALLET : undefined),
+        hint: opts?.hint ?? (opts?.encrypts ? ENCRYPTING : opts?.refresh ? MAYBE_WALLET : undefined),
         encrypts: opts?.encrypts,
       });
       try {
