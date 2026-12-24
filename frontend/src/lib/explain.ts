@@ -42,6 +42,7 @@ type Deal = {
   notional?: bigint;
   expiry: bigint;
   taken: boolean; // someone already bought it
+  paid: boolean; // this buyer's premium is already in escrow
 };
 
 const btc = (x: bigint) => `${formatUnits6(x)} cBTC`;
@@ -58,7 +59,14 @@ export function dealSentence(d: Deal): string {
       ? `You locked ${btc(d.size)}. ${earn} If the holder exercises before ${until}, they buy your cBTC at ${k} cUSDC per BTC${total}. If not, your cBTC comes back.`
       : `You locked ${usd(d.notional)}. ${earn} If the holder exercises before ${until}, you buy ${btc(d.size)} from them at ${k} cUSDC per BTC. If not, your cUSDC comes back.`;
   }
-  const pay = d.role === 'holder' ? 'You hold' : d.role === 'bidder' ? 'Bid for' : `Pay ${usd(d.premium)} now for`;
+  const pay =
+    d.role === 'holder'
+      ? 'You hold'
+      : d.role === 'bidder'
+        ? 'Bid for'
+        : d.paid
+          ? `You paid ${usd(d.premium)} for`
+          : `Pay ${usd(d.premium)} now for`;
   const spent = d.role === 'bidder' ? 'what you paid' : 'the premium';
   return d.isCall
     ? `${pay} the right to buy ${btc(d.size)} at ${k} cUSDC per BTC${total}, until ${until}. Worth using if BTC is above ${k}; otherwise let it expire and you only spent ${spent}.`

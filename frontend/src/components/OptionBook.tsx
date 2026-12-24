@@ -647,6 +647,7 @@ function OptionRow({
           notional: (sizeClear * strikeClear) / 1_000_000n,
           expiry: o.expiry,
           taken: o.holder !== zeroAddress,
+          paid: isPendingBuyer,
         })
       : undefined;
   // Selling: a buyer the writer picks, or an auction. Showing anyone the premium rules the auction out for good,
