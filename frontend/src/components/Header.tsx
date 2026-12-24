@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from 'wagmi';
 import { APP_CHAIN, IS_LOCAL } from '../lib/config';
 import { errorMessage, shortAddr } from '../lib/format';
+import { repairNetwork } from '../lib/walletAccess';
 
 export function Logo() {
   return (
@@ -43,7 +44,8 @@ function Menu({ cls, label, children }: { cls: string; label: ReactNode; childre
 }
 
 export function ConnectButton({ size }: { size?: 'lg' }) {
-  const { address, chainId, isConnected } = useAccount();
+  const { address, chainId, connector, isConnected } = useAccount();
+  const [repairError, setRepairError] = useState<unknown>();
   const { connect, connectors, isPending, error } = useConnect();
   const { disconnect } = useDisconnect();
   const { switchChain, isPending: isSwitching, error: switchError } = useSwitchChain();
@@ -113,23 +115,35 @@ export function ConnectButton({ size }: { size?: 'lg' }) {
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
+  const repair = () => {
+    setRepairError(undefined);
+    repairNetwork(connector!).catch(setRepairError);
+  };
   return (
-    <Menu
-      cls="btn btn-outline"
-      label={
-        <>
-          <span className="dot dot-green" /> {copied ? 'Address copied' : shortAddr(address)}
-        </>
-      }
-    >
-      <button onClick={copy}>Copy address</button>
-      {!IS_LOCAL && (
-        <a href={`https://testnet.bscscan.com/address/${address}`} target="_blank" rel="noreferrer">
-          View on BscScan ↗
-        </a>
-      )}
-      <button onClick={() => disconnect()}>Disconnect</button>
-    </Menu>
+    <>
+      <Menu
+        cls="btn btn-outline"
+        label={
+          <>
+            <span className="dot dot-green" /> {copied ? 'Address copied' : shortAddr(address)}
+          </>
+        }
+      >
+        <button onClick={copy}>Copy address</button>
+        {!IS_LOCAL && (
+          <a href={`https://testnet.bscscan.com/address/${address}`} target="_blank" rel="noreferrer">
+            View on BscScan ↗
+          </a>
+        )}
+        {!IS_LOCAL && (
+          <button onClick={repair} title="Use this if your wallet says it can't connect to BNB Smart Chain Testnet">
+            Fix wallet network
+          </button>
+        )}
+        <button onClick={() => disconnect()}>Disconnect</button>
+      </Menu>
+      {problem(repairError)}
+    </>
   );
 }
 

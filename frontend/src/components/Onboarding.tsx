@@ -100,7 +100,10 @@ export function Onboarding({ compact, waiting }: { compact: boolean; waiting: nu
       if (b === 0n && !hasBtc) await faucet(ADDR.mBTC, FAUCET_KIND.mBTC, 8, 'mBTC');
       if (u === 0n && !hasUsdc) await faucet(ADDR.mUSDC, FAUCET_KIND.mUSDC, 6, 'USDC');
       if (!permit.hasPermit) {
-        await tx.run('Unlock your view (free signature)', permit.grant, { hint: 'Sign the message in your wallet' });
+        await tx.run('Unlock your view (free signature)', permit.grant, {
+          hint: 'Sign the message in your wallet',
+          wallet: true,
+        });
       }
       ({ b, u } = await readUntil(balances, (x) => (hasBtc || x.b > 0n) && (hasUsdc || x.u > 0n)));
       const wrap = (label: string, token: typeof shieldBtc, amount: bigint) =>

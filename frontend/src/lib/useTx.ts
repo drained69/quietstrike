@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { Abi, Address, Hash } from 'viem';
 import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
 import { errorMessage, revertError } from './format';
+import { ensureAccess, isUnauthorized } from './walletAccess';
 
 export type TxState = {
   status: 'idle' | 'pending' | 'done' | 'error';
@@ -18,13 +19,14 @@ export type TxState = {
 const IN_WALLET = 'Confirm in your wallet';
 const ENCRYPTING = 'Encrypting on your device, then your wallet will ask you to confirm';
 const MAYBE_WALLET = 'Confirm in your wallet when it asks';
+const RECONNECT = 'Your wallet needs to reconnect to this site. Approve it there';
 const MINING = 'Waiting for the network, usually a few seconds';
 
 /** Send a contract call, wait for the receipt, then refresh every query. */
 export function useTx() {
   const { writeContractAsync } = useWriteContract();
   const client = usePublicClient();
-  const { address } = useAccount();
+  const { address, connector } = useAccount();
   const queryClient = useQueryClient();
   const [state, setState] = useState<TxState>({ status: 'idle' });
   // Set synchronously, so a second click cannot slip in before React disables the button.
@@ -52,7 +54,17 @@ export function useTx() {
           if (revertError(e)) throw e;
         }
         setState({ status: 'pending', label, hint: IN_WALLET });
-        const hash = await writeContractAsync(call as never);
+        await ensureAccess(connector, address);
+        let hash: Hash;
+        try {
+          hash = await writeContractAsync(call as never);
+        } catch (e) {
+          if (!isUnauthorized(e)) throw e;
+          setState({ status: 'pending', label, hint: RECONNECT });
+          await ensureAccess(connector, address, true);
+          setState({ status: 'pending', label, hint: IN_WALLET });
+          hash = await writeContractAsync(call as never);
+        }
         setState({ status: 'pending', label, hash, hint: MINING });
         const receipt = await client!.waitForTransactionReceipt({ hash });
         if (receipt.status !== 'success') throw new Error('Transaction reverted');
@@ -66,18 +78,19 @@ export function useTx() {
         throw e;
       }
     },
-    [writeContractAsync, client, address, queryClient],
+    [writeContractAsync, client, address, connector, queryClient],
   );
 
   /**
    * Run any async step (encryption, decryption, an SDK transaction) with the same status display.
    * Pass `refresh` for steps that change chain state: they open the wallet, and balances and the book refetch after.
+   * Pass `wallet` for steps that only need a signature.
    */
   const run = useCallback(
     async <T>(
       label: string,
       fn: (say: (hint: string) => void) => Promise<T>,
-      opts?: { refresh?: boolean; hint?: string; encrypts?: boolean },
+      opts?: { refresh?: boolean; hint?: string; encrypts?: boolean; wallet?: boolean },
     ) => {
       if (inFlight.current) throw new Error('A transaction is already in progress.');
       inFlight.current = true;
@@ -88,6 +101,7 @@ export function useTx() {
         encrypts: opts?.encrypts,
       });
       try {
+        if (opts?.refresh || opts?.wallet) await ensureAccess(connector, address);
         const out = await fn((hint) => setState((s) => ({ ...s, hint })));
         const hash = (out as { txHash?: Hash } | undefined)?.txHash;
         inFlight.current = false;
@@ -100,7 +114,7 @@ export function useTx() {
         throw e;
       }
     },
-    [queryClient],
+    [address, connector, queryClient],
   );
 
   return { state, setState, send, run };

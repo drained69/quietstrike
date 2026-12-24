@@ -102,6 +102,9 @@ export function errorMessage(e: unknown): string {
     return "Zama's test network is running behind and hasn't processed this yet. Nothing is lost. Try again in a few minutes.";
   }
   if (/user rejected|denied transaction/i.test(msg)) return 'You declined this in your wallet. Try again when ready.';
+  if (/not been authorized by the user/i.test(msg)) {
+    return 'Your wallet has disconnected from this site. Unlock it, then open the menu at the top right, disconnect, and connect again.';
+  }
   if (/already pending/i.test(msg)) return 'Your wallet already has a request open. Open the wallet to finish it.';
   if (/insufficient funds|exceeds the balance of the account/i.test(msg)) {
     return 'Not enough tBNB for gas. Get some from the BNB Chain testnet faucet.';

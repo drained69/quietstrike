@@ -79,6 +79,8 @@ type NowInput = {
   biddingEnd?: bigint;
   hasBid: boolean;
   lostAuction: boolean;
+  /** This offer's one auction already ran. */
+  auctionOver: boolean;
   exercised: boolean | undefined;
   holder: string;
   pendingBuyer: string;
@@ -114,6 +116,11 @@ export function nowLine(p: NowInput): { who: Who; text: string } {
           return {
             who: 'waiting',
             text: 'Shared with chosen buyers. The first to pay the premium gets it. You can cancel until then.',
+          };
+        if (p.auctionOver)
+          return {
+            who: 'you',
+            text: 'The auction ended without a winner. Pick a buyer, or cancel to get your collateral back.',
           };
         return {
           who: 'you',

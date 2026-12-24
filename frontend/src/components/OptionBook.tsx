@@ -596,9 +596,11 @@ function OptionRow({
         ? 'buyer'
         : approved
           ? 'offered to you'
-          : invited
-            ? 'invited to bid'
-            : null;
+          : hasBid
+            ? 'bidder'
+            : invited && !auction?.settled
+              ? 'invited to bid'
+              : null;
 
   // Plain-language guidance: where the option is, whose move it is, and the deal from this wallet's side.
   const role: Role = isWriter
@@ -623,6 +625,7 @@ function OptionRow({
     biddingEnd: auction?.biddingEnd,
     hasBid,
     lostAuction,
+    auctionOver: !!auction?.settled,
     exercised: exercised as boolean | undefined,
     holder: o.holder,
     pendingBuyer: o.pendingBuyer,
@@ -631,8 +634,10 @@ function OptionRow({
   const sizeClear = (v(o.size) ?? pub(o.size)) as bigint | undefined;
   const strikeClear = (v(o.strike) ?? pub(o.strike)) as bigint | undefined;
   const premiumClear = (v(o.premium) ?? pub(o.premium)) as bigint | undefined;
+  // The deal is an offer to anyone but the two parties, so it stops being true once the option is sold or the auction ends.
+  const offerOver = !isWriter && !isHolder && (o.holder !== zeroAddress || (role === 'bidder' && !!auction?.settled));
   const deal =
-    status !== 'Cancelled' && isCall !== undefined && sizeClear !== undefined && strikeClear !== undefined
+    status !== 'Cancelled' && !offerOver && isCall !== undefined && sizeClear !== undefined && strikeClear !== undefined
       ? dealSentence({
           role,
           isCall,

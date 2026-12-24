@@ -4,12 +4,17 @@ import { cleartext } from '@zama-fhe/sdk';
 import { bscTestnet as fheBscTestnet, hardhat as fheHardhat } from '@zama-fhe/sdk/chains';
 import { web } from '@zama-fhe/sdk/web';
 import { http, createConfig } from 'wagmi';
-import { bscTestnet, hardhat } from 'wagmi/chains';
+import { bscTestnet as bscTestnetDefaults, hardhat } from 'wagmi/chains';
 import { injected } from 'wagmi/connectors';
 import { deployment } from './deployment';
 
 /** Local development: `npm run export:localhost` points the app at a Hardhat FHEVM node (chain 31337). */
 export const IS_LOCAL = deployment.chainId === hardhat.id;
+/** Wallets that don't know this chain are given its address from here. The stock one uses port 8545, often blocked. */
+const bscTestnet = {
+  ...bscTestnetDefaults,
+  rpcUrls: { default: { http: ['https://bsc-testnet-rpc.publicnode.com'] } },
+} as const;
 export const APP_CHAIN = IS_LOCAL ? hardhat : bscTestnet;
 
 const rpcUrl = IS_LOCAL
