@@ -74,7 +74,11 @@ export function useTx() {
    * Pass `refresh` for steps that change chain state: they open the wallet, and balances and the book refetch after.
    */
   const run = useCallback(
-    async <T>(label: string, fn: () => Promise<T>, opts?: { refresh?: boolean; hint?: string; encrypts?: boolean }) => {
+    async <T>(
+      label: string,
+      fn: (say: (hint: string) => void) => Promise<T>,
+      opts?: { refresh?: boolean; hint?: string; encrypts?: boolean },
+    ) => {
       if (inFlight.current) throw new Error('A transaction is already in progress.');
       inFlight.current = true;
       setState({
@@ -84,7 +88,7 @@ export function useTx() {
         encrypts: opts?.encrypts,
       });
       try {
-        const out = await fn();
+        const out = await fn((hint) => setState((s) => ({ ...s, hint })));
         const hash = (out as { txHash?: Hash } | undefined)?.txHash;
         inFlight.current = false;
         setState({ status: 'done', label, hash });

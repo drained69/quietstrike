@@ -10,7 +10,15 @@ import { type Address, type Hex, encodeAbiParameters, getAddress, isAddress, zer
 import { useChainNow } from '../lib/useChainTime';
 import { useAccount, usePublicClient, useReadContract, useReadContracts } from 'wagmi';
 import { ACTION_BID, ACTION_BUY, ADDR, OPTIONS_ABI } from '../lib/deployment';
-import { errorMessage, formatExpiry, formatUnits6, parseUnits6, shortAddr } from '../lib/format';
+import {
+  errorMessage,
+  formatExpiry,
+  formatUnits6,
+  parseUnits6,
+  shortAddr,
+  isNotReady,
+  whileNotReady,
+} from '../lib/format';
 import { readUntil } from '../lib/poll';
 import { useDeskApproval } from '../lib/useDeskApproval';
 import { useTx } from '../lib/useTx';
@@ -82,7 +90,7 @@ const SETTLE_BATCH = 5;
 const PAGE = 20;
 
 /** Steps that hold up money or a deadline, counted on the tab. Exercising and finding a buyer can wait. */
-const URGENT = ['buy', 'bid', 'confirm', 'close bidding', 'settle', 'withdraw bid', 'cancel'];
+const URGENT = ['buy', 'bid', 'confirm', 'close bidding', 'reveal winner', 'settle', 'withdraw bid', 'cancel'];
 
 /** `onNeeds` reports whether an option is waiting for this wallet, so the tab can show how many are. */
 type OnNeeds = (id: bigint, needed: boolean) => void;
@@ -282,6 +290,11 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
   );
 }
 
+/** Zama's relayer gives up on a value after about 90 seconds, so this waits up to six minutes. */
+const PROOF_TRIES = 4;
+const PROOF_SLOW =
+  "Zama's test network is running behind. Still trying. Nothing is lost: you can leave, and finish this from the option book later";
+
 function OptionRow({
   id,
   o,
@@ -340,7 +353,17 @@ function OptionRow({
     enabled: reveal && permit.hasPermit && canSeeTerms,
     // A new handle (a bid, a settlement) changes the query key: keep showing what is already decrypted meanwhile.
     placeholderData: keepPreviousData,
+    refetchInterval: whileNotReady,
   });
+  // Say so when the terms take unusually long, well before the relayer gives up on them.
+  const [termsSlow, setTermsSlow] = useState(false);
+  const waitingForTerms = clear.isFetching && clear.data?.[o.size] === undefined;
+  useEffect(() => {
+    if (!waitingForTerms) return setTermsSlow(false);
+    const t = setTimeout(() => setTermsSlow(true), 15_000);
+    return () => clearTimeout(t);
+  }, [waitingForTerms]);
+  const termsBehind = termsSlow || isNotReady(clear.error);
   const v = (h: Hex) => clear.data?.[h] as bigint | boolean | undefined;
 
   // Disclosed terms are public: anyone fetches them from the relayer, no permit or ACL needed.
@@ -359,6 +382,12 @@ function OptionRow({
       fundedCheck.mutate([o.funded]);
     }
   }, [sellable]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Zama can take a while over a brand-new offer: ask again by itself until it answers.
+  useEffect(() => {
+    if (!sellable || !isNotReady(fundedCheck.error)) return;
+    const t = setTimeout(() => fundedCheck.mutate([o.funded]), 15_000);
+    return () => clearTimeout(t);
+  }, [sellable, fundedCheck.error]); // eslint-disable-line react-hooks/exhaustive-deps
   const funded = asBool(fundedCheck.data?.clearValues[o.funded]);
   const retryFunded = () => fundedCheck.mutate([o.funded]);
   /** Call vs put, once this wallet decrypted it or both parties disclosed it. */
@@ -407,11 +436,33 @@ function OptionRow({
     client!.readContract({ address: ADDR.options, abi: OPTIONS_ABI, functionName, args: [id] });
   const readOption = () => read('getOption') as Promise<OptionView>;
 
+  /**
+   * A public value with its KMS signatures. Usually seconds, but Zama's testnet can fall minutes behind on new values,
+   * so keep asking and say so, rather than failing a step whose money is already safe in the contract.
+   */
+  const signedProof = (label: string, handle: Hex) =>
+    tx.run(
+      label,
+      async (say) => {
+        const slow = setTimeout(() => say(PROOF_SLOW), 15_000);
+        try {
+          for (let left = PROOF_TRIES; ; left--) {
+            try {
+              return await publicDecrypt.mutateAsync([handle]);
+            } catch (e) {
+              if (left <= 1 || !isNotReady(e)) throw e;
+            }
+          }
+        } finally {
+          clearTimeout(slow);
+        }
+      },
+      { hint: 'Fetching a signed proof, usually a few seconds' },
+    );
+
   /** Fetch the KMS-signed public decryption of `purchaseOk` and verify it on-chain. */
   const confirmPart = async (purchaseOk: Hex) => {
-    const res = await tx.run('Checking that both sides paid', () => publicDecrypt.mutateAsync([purchaseOk]), {
-      hint: 'Fetching a signed proof, usually a few seconds',
-    });
+    const res = await signedProof('Checking that both sides paid', purchaseOk);
     const ok = asBool(res.clearValues[purchaseOk]) === true;
     await send(ok ? 'Confirm purchase (funded)' : 'Settle failed purchase (refund)', 'confirmPurchase', [
       id,
@@ -472,9 +523,7 @@ function OptionRow({
 
   /** Fetch the KMS-signed winner address and let the contract verify it. */
   const revealPart = async (handle: Hex) => {
-    const res = await tx.run('Revealing the winner', () => publicDecrypt.mutateAsync([handle]), {
-      hint: 'Fetching a signed proof, usually a few seconds',
-    });
+    const res = await signedProof('Revealing the winner', handle);
     const raw = String(res.clearValues[handle] ?? zeroAddress);
     const winner = isAddress(raw) ? getAddress(raw) : zeroAddress;
     await send(
@@ -526,7 +575,7 @@ function OptionRow({
               : status === 'Auction' && !biddingOpen && (isWriter || hasBid)
                 ? 'close bidding'
                 : status === 'Awarding' && (isWriter || hasBid)
-                  ? 'settle'
+                  ? 'reveal winner'
                   : auction?.settled && hasBid
                     ? 'withdraw bid'
                     : (status === 'Active' || status === 'Open') && expired && isWriter && exercised !== true
@@ -583,7 +632,7 @@ function OptionRow({
   const strikeClear = (v(o.strike) ?? pub(o.strike)) as bigint | undefined;
   const premiumClear = (v(o.premium) ?? pub(o.premium)) as bigint | undefined;
   const deal =
-    isCall !== undefined && sizeClear !== undefined && strikeClear !== undefined
+    status !== 'Cancelled' && isCall !== undefined && sizeClear !== undefined && strikeClear !== undefined
       ? dealSentence({
           role,
           isCall,
@@ -726,7 +775,9 @@ function OptionRow({
                 {funded === undefined ? (
                   fundedCheck.isError ? (
                     <>
-                      <span className="error">check failed</span>{' '}
+                      <span className={isNotReady(fundedCheck.error) ? 'muted' : 'error'}>
+                        {isNotReady(fundedCheck.error) ? 'waiting for Zama’s network' : 'check failed'}
+                      </span>{' '}
                       <button className="btn-link" onClick={retryFunded}>
                         retry
                       </button>
@@ -797,7 +848,14 @@ function OptionRow({
                 Decrypt terms
               </button>
             )}
-            {clear.error && <span className="error small">{errorMessage(clear.error)}</span>}
+            {termsBehind ? (
+              <span className="muted small">
+                Zama's test network is running behind, so the terms can't be read yet. Still trying; they appear here by
+                themselves.
+              </span>
+            ) : (
+              clear.error && <span className="error small">{errorMessage(clear.error)}</span>
+            )}
 
             {selling && (
               <div className={canAuction ? 'sell sell-two' : 'sell'}>
@@ -1052,7 +1110,7 @@ function OptionRow({
                 className="btn btn-outline btn-sm"
                 onClick={() => call('Settle: return collateral', 'settle', [id])}
               >
-                Settle & return collateral
+                {exercised === true ? 'Close on-chain (optional)' : 'Settle & return collateral'}
               </button>
             )}
           </fieldset>

@@ -67,6 +67,14 @@ export function revertError(e: unknown): ContractFunctionRevertedError | undefin
   return found instanceof ContractFunctionRevertedError ? found : undefined;
 }
 
+/** Zama has not processed a new encrypted value yet. Its testnet can run minutes behind; the value is not lost. */
+export const isNotReady = (e: unknown) =>
+  /readiness_check_timed_out|not ready for decryption/i.test((e as { message?: string } | undefined)?.message ?? '');
+
+/** For queries on encrypted values: while Zama is behind, ask again every 15 seconds instead of giving up. */
+export const whileNotReady = (query: { state: { error: unknown } }) =>
+  isNotReady(query.state.error) ? 15_000 : (false as const);
+
 export function errorMessage(e: unknown): string {
   if (!e) return '';
   const reverted = revertError(e);
@@ -89,6 +97,9 @@ export function errorMessage(e: unknown): string {
   // Zama ACL refusals quote full handles and addresses; say what it means instead.
   if (/not entitled to decrypt|needs an on-chain ACL grant/i.test(msg)) {
     return 'This wallet has not been given access to one of these values.';
+  }
+  if (isNotReady(e)) {
+    return "Zama's test network is running behind and hasn't processed this yet. Nothing is lost. Try again in a few minutes.";
   }
   if (/user rejected|denied transaction/i.test(msg)) return 'You declined this in your wallet. Try again when ready.';
   if (/already pending/i.test(msg)) return 'Your wallet already has a request open. Open the wallet to finish it.';

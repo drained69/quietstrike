@@ -15,7 +15,7 @@ import { type Address, formatUnits } from 'viem';
 import { useAccount, useReadContract } from 'wagmi';
 import { ADDR, FAUCET_ABI, FAUCET_KIND, MINT_ABI, OPTIONS_ABI } from '../lib/deployment';
 import { type Hex } from 'viem';
-import { errorMessage, formatUnits6, parseUnits6 } from '../lib/format';
+import { errorMessage, formatUnits6, parseUnits6, isNotReady, whileNotReady } from '../lib/format';
 import { useTx } from '../lib/useTx';
 import { usePermit } from './Desk';
 import { TxStatus } from './TxStatus';
@@ -135,7 +135,10 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState<'shield' | 'unshield'>('shield');
 
-  const balance = useConfidentialBalance({ address: token.wrapper, account: address }, { enabled: hasPermit });
+  const balance = useConfidentialBalance(
+    { address: token.wrapper, account: address },
+    { enabled: hasPermit, refetchInterval: whileNotReady },
+  );
   const publicBal = useReadContract({
     address: token.erc20,
     abi: FAUCET_ABI,
@@ -279,6 +282,10 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
             </span>
           ) : balance.isLoading ? (
             <span className="muted">decrypting…</span>
+          ) : isNotReady(balance.error) ? (
+            <span className="muted small" title={errorMessage(balance.error)}>
+              updating…
+            </span>
           ) : balance.error ? (
             <span className="error small" title={errorMessage(balance.error)}>
               error
