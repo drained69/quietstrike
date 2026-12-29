@@ -62,6 +62,8 @@ expiry date, but none of these figures, nor that the option was a call.
 - **Encrypted terms.** Size, strike, premium, notional, collateral and exercise status are ciphertexts.
 - **Hidden option type.** Every write and every exercise moves both tokens, one leg being an encrypted zero, so a call and a
   put produce the same calls, events and transfers.
+- **Post-quantum confidentiality.** Encrypted terms rely on Zama's lattice-based TFHE, believed to resist quantum attacks.
+  Signatures are still classical; see [the scope](#post-quantum-confidentiality).
 - **No oracle.** Exercise is a physical swap that either completes in full or refunds in full.
 - **Three ways to sell.** Name a buyer, share terms privately with chosen market makers (RFQ), or run a sealed-bid auction.
 - **Sealed-bid Vickrey auctions.** Bids and the reserve are never revealed. The winner pays the second-highest bid, never
@@ -236,6 +238,19 @@ The outcome of an exercise is not revealed.
 Addresses, the token pair, expiry, lifecycle stage and transaction timing are public. Access rights in Zama's ACL are
 permanent once granted: a former holder or an invited bidder can still read the terms they were shown. Traders who need
 stronger separation should use a new address for each position.
+
+### Post-quantum confidentiality
+
+On-chain ciphertexts can be copied today and attacked later with a quantum computer ("harvest now, decrypt later").
+Quietstrike relies on the two parts of the Zama Protocol that [Zama lists as post-quantum today](https://www.zama.org/post/zama-post-quantum-roadmap):
+
+- **TFHE** protects the encrypted terms, bids and balances, and the computations on them. It is built on lattice problems,
+  the same family as NIST's post-quantum standards, and is believed to resist quantum attacks.
+- **Threshold MPC decryption** serves private reads and the few public results. No single party holds the decryption key.
+  Zama plans to upgrade the connections between the nodes in Q1 2027.
+
+This covers confidentiality only. Wallet signatures, BNB Chain and the KMS signatures checked by `FHE.checkSignatures` are
+still classical, and the metadata listed above is public.
 
 ## Zama integration
 

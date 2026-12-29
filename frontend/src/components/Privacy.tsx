@@ -61,6 +61,13 @@ export function Privacy() {
           </div>
         ))}
       </div>
+      <h3 className="pq-title">Private later, not just today.</h3>
+      <p className="lede left">
+        Anyone can copy on-chain data now and try to decrypt it years from now with a quantum computer. Quietstrike's
+        encrypted terms, bids and balances use Zama's TFHE, which is built on lattice problems believed to resist
+        quantum attacks. Wallet and blockchain signatures are not post-quantum yet.{' '}
+        <a href="/docs#post-quantum">What is covered</a>
+      </p>
     </section>
   );
 }

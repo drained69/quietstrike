@@ -392,6 +392,47 @@ const GROUPS: { name: string; sections: Section[] }[] = [
         ),
       },
       {
+        id: 'post-quantum',
+        title: 'Post-quantum privacy',
+        body: (
+          <>
+            <p>
+              On-chain data is public forever, so someone could copy ciphertexts today and try to decrypt them once
+              quantum computers are powerful enough. This is called “harvest now, decrypt later”.
+            </p>
+            <h4>Covered today</h4>
+            <ul>
+              <li>
+                <b>Encrypted values.</b> Terms, bids, balances and the computations on them use Zama&apos;s TFHE. It is
+                built on lattice problems, the same family as NIST&apos;s post-quantum standards, and is believed to
+                resist quantum attacks.
+              </li>
+              <li>
+                <b>Decryption.</b> The key is split between several parties, so no single one can decrypt alone. Zama
+                lists this threshold protocol as post-quantum today. Upgrading the connections between its nodes is
+                planned for Q1 2027.
+              </li>
+            </ul>
+            <h4>Not covered yet</h4>
+            <ul>
+              <li>
+                <b>Signatures.</b> Wallets, BNB Chain and the decryption results checked by the contract still use
+                classical signatures. Upgrading those depends on Zama and on the chain.
+              </li>
+              <li>
+                <b>Public data.</b> Addresses, the token pair, expiry, timing and any result that is deliberately
+                revealed were never hidden.
+              </li>
+            </ul>
+            <p>
+              Source:{' '}
+              <Ext href="https://www.zama.org/post/zama-post-quantum-roadmap">Zama&apos;s post-quantum roadmap</Ext>,
+              December 2026.
+            </p>
+          </>
+        ),
+      },
+      {
         id: 'security',
         title: 'Security',
         body: (
