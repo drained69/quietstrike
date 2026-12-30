@@ -68,7 +68,8 @@ export function Onboarding({ compact, waiting }: { compact: boolean; waiting: nu
   const hasGas = (gas.data?.value ?? 0n) > 0n;
   const hasTokens = (pubBtc > 0n || hasBtc) && (pubUsdc > 0n || hasUsdc);
   const [settingUp, setSettingUp] = useState(false);
-  const busy = tx.state.status === 'pending' || settingUp;
+  const pending = tx.state.status === 'pending';
+  const busy = pending || settingUp;
 
   const copy = async () => {
     await navigator.clipboard.writeText(address ?? '');
@@ -229,8 +230,8 @@ export function Onboarding({ compact, waiting }: { compact: boolean; waiting: nu
     return (
       <div className="onboarding ready">
         <div className="onboarding-head">
-          <h3 className="mono-title">You're set. What next?</h3>
-          <a className="btn-link small muted" href="/docs" target="_blank" rel="noreferrer">
+          <h2 className="mono-title">You're set. What next?</h2>
+          <a className="btn-link docs-link" href="/docs" target="_blank" rel="noreferrer">
             Read the docs
           </a>
         </div>
@@ -255,10 +256,10 @@ export function Onboarding({ compact, waiting }: { compact: boolean; waiting: nu
               </span>
             </div>
             <span className="step-actions">
-              <button className="btn btn-dark btn-sm" disabled={busy} onClick={demo('requestOption')}>
+              <button className="btn btn-dark btn-sm" disabled={pending} onClick={demo('requestOption')}>
                 Get a demo call
               </button>
-              <button className="btn btn-outline btn-sm" disabled={busy} onClick={demo('requestAuction')}>
+              <button className="btn btn-outline btn-sm" disabled={pending} onClick={demo('requestAuction')}>
                 Join a demo auction
               </button>
             </span>
@@ -299,7 +300,7 @@ export function Onboarding({ compact, waiting }: { compact: boolean; waiting: nu
   return (
     <div className="onboarding">
       <div className="onboarding-head">
-        <h3 className="mono-title">Get set up</h3>
+        <h2 className="mono-title">Get set up</h2>
         <span className="muted small">
           {doneCount} of {steps.length} done
         </span>

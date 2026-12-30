@@ -26,7 +26,7 @@ export function AccessPanel() {
   return (
     <div className="panel access">
       <div className="panel-head">
-        <h3 className="mono-title">Access & audit</h3>
+        <h2 className="mono-title">Access & audit</h2>
         <span className="tag">Zama ACL</span>
       </div>
       <p className="muted small">

@@ -12,8 +12,6 @@ import {
 import { useAccount } from 'wagmi';
 import { APP_CHAIN } from '../lib/config';
 import { DECRYPT_CONTRACTS, IS_DEPLOYED, HAS_DEMO } from '../lib/deployment';
-import { formatUnits6 } from '../lib/format';
-import { useBtcPrice } from '../lib/useBtcPrice';
 import { useEncryptionKey } from '../lib/useEncryptionKey';
 import { AccessPanel } from './AccessPanel';
 import { ConnectButton } from './Header';
@@ -34,10 +32,11 @@ function usePermitState() {
   return {
     hasPermit: !!hasPermit,
     isLoading,
-    // Refresh every permit-dependent view (checklist, balances, the book), not only the panel that asked.
-    grant: () => grant.mutateAsync(DECRYPT_CONTRACTS).then(() => queryClient.invalidateQueries()),
+    // Refresh every permit-dependent view (checklist, balances, the book), not only the panel that asked. Not awaited:
+    // decrypting takes seconds to minutes, and the wallet's part is over once it has signed.
+    grant: () => grant.mutateAsync(DECRYPT_CONTRACTS).then(() => void queryClient.invalidateQueries()),
     isGranting: grant.isPending,
-    lock: () => revoke.mutateAsync().then(() => queryClient.invalidateQueries()),
+    lock: () => revoke.mutateAsync().then(() => void queryClient.invalidateQueries()),
     isLocking: revoke.isPending,
     error: grant.error,
   };
@@ -76,16 +75,6 @@ function useTab() {
   return TABS.find(([id]) => id === hash)?.[0] ?? 'start';
 }
 
-function Ticker() {
-  const btc = useBtcPrice();
-  if (!btc) return null;
-  return (
-    <span className="ticker" title="Chainlink's BTC price on BSC testnet. A guide only: no contract here reads it.">
-      BTC <b>{formatUnits6(btc.price, 0)}</b>
-    </span>
-  );
-}
-
 function Tabs() {
   const tab = useTab();
   useEffect(() => {
@@ -117,7 +106,6 @@ function Tabs() {
             )}
           </a>
         ))}
-        <Ticker />
       </nav>
       <div data-tab="start">
         <Onboarding compact={tab !== 'start'} waiting={needs.size} />

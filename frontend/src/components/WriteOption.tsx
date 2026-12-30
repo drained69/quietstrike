@@ -90,20 +90,18 @@ export function WriteOption() {
           ? ` It is offered to ${shortAddr(buyer.address)}.`
           : ' Nobody can buy it until you pick a buyer or start an auction.');
 
-  // Where the strike sits against the market. A guide only: the contract never reads a price.
+  // Where the strike sits against the market, and what the buyer needs. A guide only: the contract reads no price.
   let market = '';
-  if (btc && notional !== undefined) {
+  let even: bigint | undefined;
+  if (notional !== undefined) {
     try {
       const k = parseUnits6(strike);
-      const tenths = ((k - btc.price) * 1_000n) / btc.price;
-      const gap = `${(Math.abs(Number(tenths)) / 10).toFixed(1)}% ${tenths < 0n ? 'below' : 'above'}`;
-      const even = breakEven({ isCall, size: parseUnits6(size), strike: k, cost: parseUnits6(premium) });
-      market =
-        `BTC is about ${formatUnits6(btc.price, 0)} now, so this strike is ${gap} the market.` +
-        (even === undefined ? '' : ` The buyer breaks even at ${formatUnits6(even, 0)}.`) +
-        ((isCall ? k < btc.price : k > btc.price)
-          ? ' Exercising would already pay off, before counting the premium.'
-          : '');
+      if (btc) {
+        const tenths = ((k - btc.price) * 1_000n) / btc.price;
+        market = `${(Math.abs(Number(tenths)) / 10).toFixed(1)}% ${tenths < 0n ? 'below' : 'above'} BTC, now ${formatUnits6(btc.price, 0)}.`;
+        if (isCall ? k < btc.price : k > btc.price) market += ' Exercising would already pay off, before the premium.';
+      }
+      even = breakEven({ isCall, size: parseUnits6(size), strike: k, cost: parseUnits6(premium) });
     } catch {
       /* an unfinished number: nothing to compare yet */
     }
@@ -171,7 +169,7 @@ export function WriteOption() {
   return (
     <div className="panel" id="write">
       <div className="panel-head">
-        <h3 className="mono-title">Write an option</h3>
+        <h2 className="mono-title">Write an option</h2>
         <div className="seg">
           <button className={isCall ? 'on' : ''} onClick={() => setIsCall(true)}>
             Covered call
@@ -209,6 +207,7 @@ export function WriteOption() {
             <input className="input" value={strike} onChange={(e) => setStrike(e.target.value)} inputMode="decimal" />
             <em>cUSDC / BTC</em>
           </div>
+          {market && <span className="field-hint">{market}</span>}
         </label>
         <label>
           <span>
@@ -243,6 +242,9 @@ export function WriteOption() {
               </button>
             ))}
           </div>
+          <span className="field-hint">
+            {picked.dated ? 'A Friday, 08:00 UTC. ' : ''}Public, so a common date helps you blend in.
+          </span>
         </div>
         <div className="field span-2">
           <span>Buyer&apos;s address (optional)</span>
@@ -251,11 +253,6 @@ export function WriteOption() {
         </div>
       </div>
 
-      <p className="muted small">
-        {market} The dates are Fridays, 08:00 UTC. Expiry is public, so a common date keeps your option from standing
-        out.
-      </p>
-
       <p className="plain">
         <span className="deal-label">In plain words</span>
         {plain}
@@ -263,20 +260,20 @@ export function WriteOption() {
 
       <div className="summary">
         <div>
-          <span>You escrow</span>
+          <span>You lock</span>
           <strong>{isCall ? `${size || 0} cBTC` : `${formatUnits6(notional)} cUSDC`}</strong>
         </div>
         <div>
-          <span>Exercise pays you</span>
+          <span>You get if exercised</span>
           <strong>{isCall ? `${formatUnits6(notional)} cUSDC` : `${size || 0} cBTC`}</strong>
         </div>
         <div>
-          <span>Visible on-chain</span>
-          <strong>Not even the type</strong>
+          <span>Buyer breaks even at</span>
+          <strong>{even === undefined ? '—' : `${formatUnits6(even, 0)} per BTC`}</strong>
         </div>
       </div>
 
-      <p className="muted small mono have">
+      <p className="muted small have">
         {!permit.hasPermit ? (
           <button
             className="btn-link"
@@ -289,9 +286,9 @@ export function WriteOption() {
             Unlock your balance to check you have enough
           </button>
         ) : available === undefined ? (
-          'checking your shielded balance…'
+          'Checking your shielded balance…'
         ) : (
-          `you have ${formatUnits6(available)} ${isCall ? 'cBTC' : 'cUSDC'} shielded`
+          `You have ${formatUnits6(available)} ${isCall ? 'cBTC' : 'cUSDC'} shielded`
         )}
       </p>
       {short && (

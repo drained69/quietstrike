@@ -122,6 +122,7 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
   const [shown, setShown] = useState(PAGE);
   const now = useChainNow();
   const settleTx = useTx();
+  const btc = useBtcPrice();
 
   const count = useReadContract({
     address: ADDR.options,
@@ -227,7 +228,17 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
   return (
     <div className="book" id="book">
       <div className="book-head">
-        <h3 className="mono-title">Option book</h3>
+        <div className="book-title">
+          <h2 className="mono-title">Option book</h2>
+          {btc && (
+            <span
+              className="ticker"
+              title="Chainlink's BTC price on BSC testnet. A guide only: no contract here reads it."
+            >
+              BTC price <b>{formatUnits6(btc.price, 0)}</b>
+            </span>
+          )}
+        </div>
         {filter === 'all' && settleable.length > 0 && (
           <button
             className="btn btn-outline btn-sm"
@@ -821,7 +832,7 @@ function OptionRow({
           {expired && <span className="muted"> · expired</span>}
           {lastCall && <span className="last-call">expires within a day</span>}
         </div>
-        <div>
+        <div className="stage-cell">
           <span
             className={`stage stage-${exercised === true ? 'settled' : status.toLowerCase()}`}
             title={`Contract status: ${status}`}
@@ -853,538 +864,546 @@ function OptionRow({
               </li>
             ))}
           </ol>
-          {now_.text && (
-            <p className={`now now-${now_.who}`}>
-              <span className="now-who">
-                {now_.who === 'you'
-                  ? 'Your move'
-                  : now_.who === 'anyone'
-                    ? 'Anyone can act'
-                    : now_.who === 'waiting'
-                      ? 'Waiting'
-                      : 'Done'}
-              </span>
-              {now_.text}
-            </p>
-          )}
-          {deal ? (
-            <p className="deal">
-              <span className="deal-label">The deal</span>
-              {deal}
-            </p>
-          ) : (
-            !canSeeTerms &&
-            !disclosed && (
-              <p className="deal muted">
-                <span className="deal-label">The deal</span>
-                Encrypted. Only the writer, the buyer and wallets they chose can read these terms.
-              </p>
-            )
-          )}
-          {terms && !offerOver && !expired && exercised !== true && status !== 'Settled' && status !== 'Cancelled' && (
-            <ProfitView terms={terms} btc={btc} writer={isWriter} />
-          )}
-          {losing && (
-            <p className="now now-you">
-              <span className="now-who">Last day</span>
-              {isHolder
-                ? `Exercising now would make about ${formatUnits6(worth, 2)} cUSDC. If you do nothing before ${formatExpiry(o.expiry)}, that is lost.`
-                : `This is worth about ${formatUnits6(worth, 2)} cUSDC if exercised. If nobody buys it before ${formatExpiry(o.expiry)}, that is lost. Take it back to exercise it yourself.`}
-            </p>
-          )}
-          <div className="detail-meta mono small">
-            <div>
-              <span>writer</span> {shortAddr(o.writer)}
-            </div>
-            <div>
-              <span>holder</span>{' '}
-              {o.holder === zeroAddress
-                ? '—'
-                : sale !== 'None'
-                  ? `${shortAddr(listing?.seller)} (selling)`
-                  : shortAddr(o.holder)}
-            </div>
-            {o.holder === zeroAddress && (
-              <div>
-                <span>buyer</span>{' '}
-                {o.pendingBuyer !== zeroAddress
-                  ? shortAddr(o.pendingBuyer)
-                  : o.taker === zeroAddress
-                    ? 'not chosen yet'
-                    : shortAddr(o.taker)}
-              </div>
-            )}
-            {sellable && (
-              <div>
-                <span>collateral</span>{' '}
-                {funded === undefined ? (
-                  fundedCheck.isError ? (
-                    <>
-                      <span className={isNotReady(fundedCheck.error) ? 'muted' : 'error'}>
-                        {isNotReady(fundedCheck.error) ? 'waiting for Zama’s network' : 'check failed'}
-                      </span>{' '}
-                      <button className="btn-link" onClick={retryFunded}>
-                        retry
-                      </button>
-                    </>
-                  ) : (
-                    <span className="muted">checking…</span>
-                  )
-                ) : funded ? (
-                  <span className="ok-text" title="Public, and checked with a signed proof from Zama's key network">
-                    locked in full ✓
-                  </span>
-                ) : (
-                  <span className="error">never arrived</span>
-                )}
-              </div>
-            )}
-            {priceHandle && (
-              <div>
-                <span>{boughtResale ? 'you paid' : 'asking price'}</span> {enc(priceHandle, 'cUSDC')}
-              </div>
-            )}
-            <div>
-              <span>exercise cost</span>{' '}
-              {isCall === undefined ? enc(o.payQuote, '') : enc(isCall ? o.payQuote : o.payBase, payUnit)}
-            </div>
-            {isParty && (
-              <>
-                <div>
-                  <span>collateral left</span>{' '}
-                  {isCall === undefined
-                    ? enc(o.collateralBase, '')
-                    : enc(isCall ? o.collateralBase : o.collateralQuote, isCall ? 'cBTC' : 'cUSDC')}
-                </div>
-                {o.holder !== zeroAddress && (
-                  <div>
-                    <span>exercised</span>{' '}
-                    {reveal && exercised !== undefined ? (
-                      exercised ? (
-                        'yes'
-                      ) : (
-                        'no'
-                      )
-                    ) : (
-                      <span className="muted">encrypted</span>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          {asking && (
-            <div className="ask" role="alertdialog" aria-label="Please confirm">
-              <p>{asking.text}</p>
-              <button
-                className="btn btn-dark btn-sm"
-                autoFocus
-                onClick={() => {
-                  setAsking(undefined);
-                  asking.go();
-                }}
-              >
-                {asking.yes}
-              </button>
-              <button className="btn btn-outline btn-sm" onClick={() => setAsking(undefined)}>
-                Go back
-              </button>
-            </div>
-          )}
-          <fieldset className="detail-actions" disabled={busy} hidden={!!asking}>
-            {canSeeTerms && (!reveal || !permit.hasPermit) && (
-              <button className="btn btn-outline btn-sm" onClick={doReveal} disabled={permit.isGranting}>
-                {permit.isGranting ? 'Sign in your wallet…' : 'Decrypt terms'}
-              </button>
-            )}
-            {!!revealError && !permit.hasPermit && <span className="error small">{errorMessage(revealError)}</span>}
-            {termsBehind ? (
-              <span className="muted small">
-                Zama's test network is running behind, so the terms can't be read yet. Still trying; they appear here by
-                themselves.
-              </span>
-            ) : (
-              // Without a permit nothing was tried for this wallet: an error here is left over from before a switch.
-              reveal &&
-              permit.hasPermit &&
-              clear.error && (
-                <span className="small">
-                  <span className="error">{errorMessage(clear.error)}</span>{' '}
-                  <button className="btn-link" disabled={clear.isFetching} onClick={() => void clear.refetch()}>
-                    {clear.isFetching ? 'Trying…' : 'Try again'}
-                  </button>
+          <div className="detail-main">
+            {now_.text && (
+              <p className={`now now-${now_.who}`}>
+                <span className="now-who">
+                  {now_.who === 'you'
+                    ? 'Your move'
+                    : now_.who === 'anyone'
+                      ? 'Anyone can act'
+                      : now_.who === 'waiting'
+                        ? 'Waiting'
+                        : 'Done'}
                 </span>
+                {now_.text}
+              </p>
+            )}
+            {deal ? (
+              <p className="deal">
+                <span className="deal-label">The deal</span>
+                {deal}
+              </p>
+            ) : (
+              !canSeeTerms &&
+              !disclosed && (
+                <p className="deal muted">
+                  <span className="deal-label">The deal</span>
+                  Encrypted. Only the writer, the buyer and wallets they chose can read these terms.
+                </p>
               )
             )}
+            {losing && (
+              <p className="now now-you">
+                <span className="now-who">Last day</span>
+                {isHolder
+                  ? `Exercising now would make about ${formatUnits6(worth, 2)} cUSDC. If you do nothing before ${formatExpiry(o.expiry)}, that is lost.`
+                  : `This is worth about ${formatUnits6(worth, 2)} cUSDC if exercised. If nobody buys it before ${formatExpiry(o.expiry)}, that is lost. Take it back to exercise it yourself.`}
+              </p>
+            )}
+            {asking && (
+              <div className="ask" role="alertdialog" aria-label="Please confirm">
+                <p>{asking.text}</p>
+                <button
+                  className="btn btn-dark btn-sm"
+                  autoFocus
+                  onClick={() => {
+                    setAsking(undefined);
+                    asking.go();
+                  }}
+                >
+                  {asking.yes}
+                </button>
+                <button className="btn btn-outline btn-sm" onClick={() => setAsking(undefined)}>
+                  Go back
+                </button>
+              </div>
+            )}
+            <fieldset className="detail-actions" disabled={busy} hidden={!!asking}>
+              {canSeeTerms && (!reveal || !permit.hasPermit) && (
+                <button className="btn btn-outline btn-sm" onClick={doReveal} disabled={permit.isGranting}>
+                  {permit.isGranting ? 'Sign in your wallet…' : 'Decrypt terms'}
+                </button>
+              )}
+              {!!revealError && !permit.hasPermit && <span className="error small">{errorMessage(revealError)}</span>}
+              {termsBehind ? (
+                <span className="muted small">
+                  Zama's test network is running behind, so the terms can't be read yet. Still trying; they appear here
+                  by themselves.
+                </span>
+              ) : (
+                // Without a permit nothing was tried for this wallet: an error here is left over from before a switch.
+                reveal &&
+                permit.hasPermit &&
+                clear.error && (
+                  <span className="small">
+                    <span className="error">{errorMessage(clear.error)}</span>{' '}
+                    <button className="btn-link" disabled={clear.isFetching} onClick={() => void clear.refetch()}>
+                      {clear.isFetching ? 'Trying…' : 'Try again'}
+                    </button>
+                  </span>
+                )
+              )}
 
-            {selling && (
-              <div className={canAuction ? 'sell sell-two' : 'sell'}>
-                <div className="sell-card">
-                  <strong>
-                    {premiumViewers > 0n || o.taker !== zeroAddress ? 'Offer to another buyer' : 'Pick a buyer'}
-                  </strong>
-                  <p className="small">
-                    They can read the terms and buy at{' '}
-                    {premium === undefined ? 'your premium' : `${formatUnits6(premium)} cUSDC`}. First to pay gets it.
-                  </p>
-                  <AddressField label="Buyer's address" value={shareTo} issue={target.issue} onChange={setShareTo} />
-                  <button
-                    className="btn btn-dark btn-sm"
-                    disabled={!target.address}
-                    onClick={() =>
-                      setAsking({
-                        text: `${shortAddr(target.address)} will be able to read this offer's terms for good.${canAuction ? ' You also won’t be able to auction it afterwards.' : ''}`,
-                        yes: 'Yes, offer it',
-                        go: () => void callTarget(`Offer to ${shortAddr(target.address)}`, 'shareTerms'),
-                      })
-                    }
-                  >
-                    Offer to this buyer
-                  </button>
-                </div>
-                {canAuction && (
+              {selling && (
+                <div className={canAuction ? 'sell sell-two' : 'sell'}>
                   <div className="sell-card">
-                    <strong>Or run a sealed-bid auction</strong>
+                    <strong>
+                      {premiumViewers > 0n || o.taker !== zeroAddress ? 'Offer to another buyer' : 'Pick a buyer'}
+                    </strong>
                     <p className="small">
-                      Buyers you invite bid in secret. Your premium becomes the hidden minimum. You invite them after it
-                      starts.
+                      They can read the terms and buy at{' '}
+                      {premium === undefined ? 'your premium' : `${formatUnits6(premium)} cUSDC`}. First to pay gets it.
                     </p>
-                    {windowPick ? (
-                      <>
-                        <div className="sell-window small">
-                          Bidding stays open for
-                          <div className="seg seg-sm">
-                            {windows.map((w) => (
-                              <button
-                                key={w.label}
-                                className={windowPick.secs === w.secs ? 'on' : ''}
-                                aria-pressed={windowPick.secs === w.secs}
-                                onClick={() => setWindowSecs(w.secs)}
-                              >
-                                {w.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <button
-                          className="btn btn-outline btn-sm"
-                          onClick={() =>
-                            call('Start sealed-bid auction', 'startAuction', [
-                              id,
-                              BigInt(Math.floor(now) + windowPick.secs),
-                            ])
-                          }
-                        >
-                          Start auction
-                        </button>
-                      </>
-                    ) : (
-                      <p className="small muted">This option expires too soon to auction.</p>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-            {biddingOpen && isWriter && (
-              <div className="sell">
-                <div className="sell-card">
-                  <strong>Invite bidders</strong>
-                  <p className="small">They can read the option's terms, but not your minimum or anyone's bid.</p>
-                  <AddressField label="Bidder's address" value={shareTo} issue={target.issue} onChange={setShareTo} />
-                  <button
-                    className="btn btn-dark btn-sm"
-                    disabled={!target.address}
-                    onClick={() => callTarget(`Invite ${shortAddr(target.address)} to bid`, 'shareTerms')}
-                  >
-                    Invite
-                  </button>
-                </div>
-              </div>
-            )}
-            {status === 'Open' && isWriter && !expired && (
-              <button
-                className={`btn btn-sm ${funded === false ? 'btn-dark' : 'btn-outline'}`}
-                onClick={() =>
-                  setAsking({
-                    text: 'Cancel this offer? Your collateral comes back, and nobody can buy it any more.',
-                    yes: 'Yes, cancel the offer',
-                    go: () => void call('Cancel offer', 'cancelOffer', [id]),
-                  })
-                }
-              >
-                Cancel offer
-              </button>
-            )}
-            {status === 'Auction' && auction && (
-              <span className="tag">
-                {auction.bidders} sealed bid{auction.bidders === 1 ? '' : 's'} ·{' '}
-                {biddingOpen ? <Countdown until={auction.biddingEnd} /> : 'bidding closed'}
-              </span>
-            )}
-            {biddingOpen && invited && !isWriter && !hasBid && funded !== false && (
-              <>
-                <div className="input-wrap input-wrap-sm">
-                  <input
-                    className="input input-sm"
-                    placeholder="your bid"
-                    aria-label="Your bid in cUSDC"
-                    inputMode="decimal"
-                    value={bidAmount}
-                    onChange={(e) => setBidAmount(e.target.value)}
-                  />
-                  <em>cUSDC</em>
-                </div>
-                <button
-                  className="btn btn-dark btn-sm"
-                  disabled={bid === undefined || !!bidIssue || shortBid}
-                  onClick={placeBid}
-                >
-                  Place sealed bid
-                </button>
-                {bidIssue && <span className="error small">{bidIssue}</span>}
-                {shortBid && (
-                  <span className="error small">
-                    You have {formatUnits6(balQuote.data)} cUSDC shielded. {shieldMore}
-                  </span>
-                )}
-              </>
-            )}
-            {hasBid && (status === 'Auction' || status === 'Awarding') && (
-              <span className="tag">
-                your bid: {reveal && myBid !== undefined ? `${formatUnits6(myBid)} cUSDC` : 'sealed'}
-              </span>
-            )}
-            {status === 'Auction' && !biddingOpen && (
-              <button className="btn btn-dark btn-sm" onClick={closeAndReveal}>
-                Close bidding & reveal winner
-              </button>
-            )}
-            {status === 'Awarding' && (
-              <button className="btn btn-dark btn-sm" onClick={settleAuction}>
-                Reveal winner & settle
-              </button>
-            )}
-            {auction?.settled && hasBid && (
-              <button
-                className="btn btn-outline btn-sm"
-                onClick={() => call('Withdraw losing bid', 'withdrawBid', [id])}
-              >
-                Withdraw bid
-              </button>
-            )}
-            {status === 'Open' && approved && !isWriter && !expired && funded !== false && (
-              <button
-                className="btn btn-dark btn-sm"
-                disabled={premium === undefined || shortPremium}
-                title={premium === undefined ? 'Decrypt the terms first' : undefined}
-                onClick={() => premium !== undefined && buy(premium)}
-              >
-                Buy ·{' '}
-                {premium === undefined
-                  ? permit.hasPermit
-                    ? unlocking
-                    : 'decrypt first'
-                  : `${formatUnits6(premium)} cUSDC`}
-              </button>
-            )}
-            {status === 'Open' && approved && !isWriter && !expired && shortPremium && (
-              <span className="error small">
-                You have {formatUnits6(balQuote.data)} cUSDC shielded and need {formatUnits6(premium)}. {shieldMore}
-              </span>
-            )}
-            {status === 'Pending' && (
-              <button className="btn btn-dark btn-sm" onClick={confirm}>
-                Confirm purchase
-              </button>
-            )}
-            {status === 'Active' && isHolder && exercised === true && <span className="tag tag-green">exercised</span>}
-            {status === 'Active' && isHolder && !expired && exercised !== true && (
-              <>
-                <button
-                  className="btn btn-dark btn-sm"
-                  disabled={exerciseCost === undefined || desk.isLoading || shortExercise}
-                  title={exerciseCost === undefined ? 'Decrypt the terms first' : undefined}
-                  onClick={exercise}
-                >
-                  Exercise ·{' '}
-                  {exerciseCost === undefined
-                    ? permit.hasPermit
-                      ? unlocking
-                      : 'decrypt first'
-                    : `${isCall ? 'pay' : 'deliver'} ${formatUnits6(exerciseCost)} ${payUnit}`}
-                </button>
-                {shortExercise && (
-                  <span className="error small">
-                    You have {formatUnits6(isCall ? balQuote.data : balBase.data)} {payUnit} shielded and need{' '}
-                    {formatUnits6(exerciseCost)}. {shieldMore}
-                  </span>
-                )}
-                {RESALE && (
-                  <details className="why more-actions">
-                    <summary>Sell this option before it expires</summary>
-                    <div className="more-row">
-                      <SellForm
-                        writer={o.writer}
-                        value={worth}
-                        onSell={(price, buyer) =>
-                          setAsking({
-                            text: `Offer option #${id} to ${shortAddr(buyer)} for ${formatUnits6(price)} cUSDC? They will be able to read its terms for good. You can’t exercise it while it is for sale, but you can take it back until someone pays.`,
-                            yes: 'Yes, offer it for sale',
-                            go: () => void resale.sell(price, buyer),
-                          })
-                        }
-                      />
-                    </div>
-                  </details>
-                )}
-                <details className="why more-actions">
-                  <summary>Give this option to another wallet</summary>
-                  <div className="more-row">
-                    <AddressField
-                      label="New holder's address"
-                      value={shareTo}
-                      issue={target.issue}
-                      onChange={setShareTo}
-                    />
+                    <AddressField label="Buyer's address" value={shareTo} issue={target.issue} onChange={setShareTo} />
                     <button
-                      className="btn btn-outline btn-sm"
+                      className="btn btn-dark btn-sm"
                       disabled={!target.address}
                       onClick={() =>
                         setAsking({
-                          text: `Give option #${id} to ${target.address}? You get nothing in return and can’t undo it.`,
-                          yes: 'Yes, transfer it',
-                          go: () => void callTarget(`Transfer to ${shortAddr(target.address)}`, 'transferPosition'),
+                          text: `${shortAddr(target.address)} will be able to read this offer's terms for good.${canAuction ? ' You also won’t be able to auction it afterwards.' : ''}`,
+                          yes: 'Yes, offer it',
+                          go: () => void callTarget(`Offer to ${shortAddr(target.address)}`, 'shareTerms'),
                         })
                       }
                     >
-                      Transfer
+                      Offer to this buyer
                     </button>
                   </div>
-                </details>
-              </>
-            )}
-            {sale === 'Listed' && isSeller && !expired && (
-              <InviteForm writer={o.writer} onInvite={resale.invite} onWithdraw={resale.withdraw} />
-            )}
-            {sale === 'Listed' && saleOffered && !expired && exercised !== true && (
-              <>
+                  {canAuction && (
+                    <div className="sell-card">
+                      <strong>Or run a sealed-bid auction</strong>
+                      <p className="small">
+                        Buyers you invite bid in secret. Your premium becomes the hidden minimum. You invite them after
+                        it starts.
+                      </p>
+                      {windowPick ? (
+                        <>
+                          <div className="sell-window small">
+                            Bidding stays open for
+                            <div className="seg seg-sm">
+                              {windows.map((w) => (
+                                <button
+                                  key={w.label}
+                                  className={windowPick.secs === w.secs ? 'on' : ''}
+                                  aria-pressed={windowPick.secs === w.secs}
+                                  onClick={() => setWindowSecs(w.secs)}
+                                >
+                                  {w.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <button
+                            className="btn btn-outline btn-sm"
+                            onClick={() =>
+                              call('Start sealed-bid auction', 'startAuction', [
+                                id,
+                                BigInt(Math.floor(now) + windowPick.secs),
+                              ])
+                            }
+                          >
+                            Start auction
+                          </button>
+                        </>
+                      ) : (
+                        <p className="small muted">This option expires too soon to auction.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+              {biddingOpen && isWriter && (
+                <div className="sell">
+                  <div className="sell-card">
+                    <strong>Invite bidders</strong>
+                    <p className="small">They can read the option's terms, but not your minimum or anyone's bid.</p>
+                    <AddressField label="Bidder's address" value={shareTo} issue={target.issue} onChange={setShareTo} />
+                    <button
+                      className="btn btn-dark btn-sm"
+                      disabled={!target.address}
+                      onClick={() => callTarget(`Invite ${shortAddr(target.address)} to bid`, 'shareTerms')}
+                    >
+                      Invite
+                    </button>
+                  </div>
+                </div>
+              )}
+              {status === 'Open' && isWriter && !expired && (
                 <button
-                  className="btn btn-dark btn-sm"
-                  disabled={salePrice === undefined || exercised === undefined || shortSale}
-                  title={salePrice === undefined ? 'Decrypt the terms first' : undefined}
-                  onClick={() => salePrice !== undefined && void resale.buy(salePrice)}
-                >
-                  Buy ·{' '}
-                  {salePrice === undefined
-                    ? permit.hasPermit
-                      ? unlocking
-                      : 'decrypt first'
-                    : `${formatUnits6(salePrice)} cUSDC`}
-                </button>
-                {shortSale && (
-                  <span className="error small">
-                    You have {formatUnits6(balQuote.data)} cUSDC shielded and need {formatUnits6(salePrice)}.{' '}
-                    {shieldMore}
-                  </span>
-                )}
-              </>
-            )}
-            {sale === 'Listed' && saleOffered && exercised === true && (
-              <span className="error small">This option was already exercised. It is worth nothing.</span>
-            )}
-            {sale === 'Pending' && listing && (
-              <button
-                className="btn btn-dark btn-sm"
-                onClick={() => void (expired ? resale.refund() : resale.settle(listing))}
-              >
-                {expired ? 'Refund the buyer' : 'Finish the sale'}
-              </button>
-            )}
-            {live && (isHolder || isSeller) && (
-              <button
-                className="btn btn-outline btn-sm"
-                title="A calendar file with alerts one day and one hour before. It does not mention the terms."
-                onClick={() => downloadReminder(id, o.expiry)}
-              >
-                Remind me before it expires
-              </button>
-            )}
-            {(status === 'Settled' || status === 'Cancelled') &&
-              isParty &&
-              !disclosed &&
-              (consented ? (
-                <span className="tag">you agreed to publish · waiting for the other side</span>
-              ) : (
-                <button
-                  className="btn btn-outline btn-sm"
+                  className={`btn btn-sm ${funded === false ? 'btn-dark' : 'btn-outline'}`}
                   onClick={() =>
                     setAsking({
-                      text: `Publish the type, size, strike and premium? ${o.holder === zeroAddress ? 'Everyone' : 'Once both sides agree, everyone'} can read them, for good.`,
-                      yes: 'Yes, I agree',
-                      go: () => void call('Agree to publish the terms', 'discloseTerms', [id]),
+                      text: 'Cancel this offer? Your collateral comes back, and nobody can buy it any more.',
+                      yes: 'Yes, cancel the offer',
+                      go: () => void call('Cancel offer', 'cancelOffer', [id]),
                     })
                   }
                 >
-                  Make terms public
+                  Cancel offer
                 </button>
-              ))}
-            {disclosed && <span className="tag tag-green">terms are public</span>}
-            {(status === 'Active' || status === 'Open') && expired && (
-              <button
-                className="btn btn-outline btn-sm"
-                onClick={() => call('Settle: return collateral', 'settle', [id])}
-              >
-                {exercised === true ? 'Close on-chain (optional)' : 'Settle & return collateral'}
-              </button>
-            )}
-          </fieldset>
-          {(status === 'Auction' ||
-            status === 'Awarding' ||
-            status === 'Pending' ||
-            (status === 'Active' && isHolder) ||
-            ((status === 'Settled' || status === 'Cancelled') && isParty && !disclosed) ||
-            (status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned)) && (
-            <details className="why">
-              <summary>How this step works, and what stays private</summary>
-              {status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned && (
-                <p className="muted small">
-                  {premiumViewers === 0n
-                    ? 'Pick a buyer and they see your premium, so it can no longer be a secret minimum. That is why an auction has to start before anyone is invited.'
-                    : 'Someone can already read your premium, so this offer can no longer be auctioned: its minimum would not be secret. Offer it to more buyers, or cancel.'}
-                </p>
               )}
-              {(status === 'Auction' || status === 'Awarding') && (
-                <p className="muted small">
-                  Sealed-bid auction. Each bid is an encrypted transfer; the contract keeps the best bid, the
-                  second-best bid and the leading bidder as ciphertexts, so nobody, the writer included, sees a bid. The
-                  winner pays the second-highest bid, never below the writer's secret reserve. Only the winner's address
-                  is ever decrypted. Losing bids are withdrawn after settlement.
-                </p>
+              {status === 'Auction' && auction && (
+                <span className="tag">
+                  {auction.bidders} sealed bid{auction.bidders === 1 ? '' : 's'} ·{' '}
+                  {biddingOpen ? <Countdown until={auction.biddingEnd} /> : 'bidding closed'}
+                </span>
+              )}
+              {biddingOpen && invited && !isWriter && !hasBid && funded !== false && (
+                <>
+                  <div className="input-wrap input-wrap-sm">
+                    <input
+                      className="input input-sm"
+                      placeholder="your bid"
+                      aria-label="Your bid in cUSDC"
+                      inputMode="decimal"
+                      value={bidAmount}
+                      onChange={(e) => setBidAmount(e.target.value)}
+                    />
+                    <em>cUSDC</em>
+                  </div>
+                  <button
+                    className="btn btn-dark btn-sm"
+                    disabled={bid === undefined || !!bidIssue || shortBid}
+                    onClick={placeBid}
+                  >
+                    Place sealed bid
+                  </button>
+                  {bidIssue && <span className="error small">{bidIssue}</span>}
+                  {shortBid && (
+                    <span className="error small">
+                      You have {formatUnits6(balQuote.data)} cUSDC shielded. {shieldMore}
+                    </span>
+                  )}
+                </>
+              )}
+              {hasBid && (status === 'Auction' || status === 'Awarding') && (
+                <span className="tag">
+                  your bid: {reveal && myBid !== undefined ? `${formatUnits6(myBid)} cUSDC` : 'sealed'}
+                </span>
+              )}
+              {status === 'Auction' && !biddingOpen && (
+                <button className="btn btn-dark btn-sm" onClick={closeAndReveal}>
+                  Close bidding & reveal winner
+                </button>
+              )}
+              {status === 'Awarding' && (
+                <button className="btn btn-dark btn-sm" onClick={settleAuction}>
+                  Reveal winner & settle
+                </button>
+              )}
+              {auction?.settled && hasBid && (
+                <button
+                  className="btn btn-outline btn-sm"
+                  onClick={() => call('Withdraw losing bid', 'withdrawBid', [id])}
+                >
+                  Withdraw bid
+                </button>
+              )}
+              {status === 'Open' && approved && !isWriter && !expired && funded !== false && (
+                <button
+                  className="btn btn-dark btn-sm"
+                  disabled={premium === undefined || shortPremium}
+                  title={premium === undefined ? 'Decrypt the terms first' : undefined}
+                  onClick={() => premium !== undefined && buy(premium)}
+                >
+                  Buy ·{' '}
+                  {premium === undefined
+                    ? permit.hasPermit
+                      ? unlocking
+                      : 'decrypt first'
+                    : `${formatUnits6(premium)} cUSDC`}
+                </button>
+              )}
+              {status === 'Open' && approved && !isWriter && !expired && shortPremium && (
+                <span className="error small">
+                  You have {formatUnits6(balQuote.data)} cUSDC shielded and need {formatUnits6(premium)}. {shieldMore}
+                </span>
               )}
               {status === 'Pending' && (
-                <p className="muted small">
-                  The buyer's premium is in escrow. Confirming fetches one publicly decrypted bit (were premium and
-                  collateral both funded?) with KMS signatures, which the contract verifies before activating or
-                  refunding.
-                </p>
+                <button className="btn btn-dark btn-sm" onClick={confirm}>
+                  Confirm purchase
+                </button>
               )}
-              {status === 'Active' && isHolder && (
-                <p className="muted small">
-                  Exercise pulls both tokens from you, one of them an encrypted zero, so a call and a put look identical
-                  on-chain. If you can't pay in full, everything is refunded in the same transaction, and nobody
-                  watching can tell whether it succeeded.
-                </p>
+              {status === 'Active' && isHolder && exercised === true && (
+                <span className="tag tag-green">exercised</span>
               )}
-              {(status === 'Settled' || status === 'Cancelled') && isParty && !disclosed && (
-                <p className="muted small">
-                  Optional: once both sides agree, the type, size, strike and premium become publicly decryptable, with
-                  a KMS proof anyone can verify. Useful for reporting or a public track record.
-                </p>
+              {status === 'Active' && isHolder && !expired && exercised !== true && (
+                <>
+                  <button
+                    className="btn btn-dark btn-sm"
+                    disabled={exerciseCost === undefined || desk.isLoading || shortExercise}
+                    title={exerciseCost === undefined ? 'Decrypt the terms first' : undefined}
+                    onClick={exercise}
+                  >
+                    Exercise ·{' '}
+                    {exerciseCost === undefined
+                      ? permit.hasPermit
+                        ? unlocking
+                        : 'decrypt first'
+                      : `${isCall ? 'pay' : 'deliver'} ${formatUnits6(exerciseCost)} ${payUnit}`}
+                  </button>
+                  {shortExercise && (
+                    <span className="error small">
+                      You have {formatUnits6(isCall ? balQuote.data : balBase.data)} {payUnit} shielded and need{' '}
+                      {formatUnits6(exerciseCost)}. {shieldMore}
+                    </span>
+                  )}
+                  {RESALE && (
+                    <details className="why more-actions">
+                      <summary>Sell this option before it expires</summary>
+                      <div className="more-row">
+                        <SellForm
+                          writer={o.writer}
+                          value={worth}
+                          onSell={(price, buyer) =>
+                            setAsking({
+                              text: `Offer option #${id} to ${shortAddr(buyer)} for ${formatUnits6(price)} cUSDC? They will be able to read its terms for good. You can’t exercise it while it is for sale, but you can take it back until someone pays.`,
+                              yes: 'Yes, offer it for sale',
+                              go: () => void resale.sell(price, buyer),
+                            })
+                          }
+                        />
+                      </div>
+                    </details>
+                  )}
+                  <details className="why more-actions">
+                    <summary>Give this option to another wallet</summary>
+                    <div className="more-row">
+                      <AddressField
+                        label="New holder's address"
+                        value={shareTo}
+                        issue={target.issue}
+                        onChange={setShareTo}
+                      />
+                      <button
+                        className="btn btn-outline btn-sm"
+                        disabled={!target.address}
+                        onClick={() =>
+                          setAsking({
+                            text: `Give option #${id} to ${target.address}? You get nothing in return and can’t undo it.`,
+                            yes: 'Yes, transfer it',
+                            go: () => void callTarget(`Transfer to ${shortAddr(target.address)}`, 'transferPosition'),
+                          })
+                        }
+                      >
+                        Transfer
+                      </button>
+                    </div>
+                  </details>
+                </>
               )}
-            </details>
-          )}
-          <TxStatus state={tx.state} />
+              {sale === 'Listed' && isSeller && !expired && (
+                <InviteForm writer={o.writer} onInvite={resale.invite} onWithdraw={resale.withdraw} />
+              )}
+              {sale === 'Listed' && saleOffered && !expired && exercised !== true && (
+                <>
+                  <button
+                    className="btn btn-dark btn-sm"
+                    disabled={salePrice === undefined || exercised === undefined || shortSale}
+                    title={salePrice === undefined ? 'Decrypt the terms first' : undefined}
+                    onClick={() => salePrice !== undefined && void resale.buy(salePrice)}
+                  >
+                    Buy ·{' '}
+                    {salePrice === undefined
+                      ? permit.hasPermit
+                        ? unlocking
+                        : 'decrypt first'
+                      : `${formatUnits6(salePrice)} cUSDC`}
+                  </button>
+                  {shortSale && (
+                    <span className="error small">
+                      You have {formatUnits6(balQuote.data)} cUSDC shielded and need {formatUnits6(salePrice)}.{' '}
+                      {shieldMore}
+                    </span>
+                  )}
+                </>
+              )}
+              {sale === 'Listed' && saleOffered && exercised === true && (
+                <span className="error small">This option was already exercised. It is worth nothing.</span>
+              )}
+              {sale === 'Pending' && listing && (
+                <button
+                  className="btn btn-dark btn-sm"
+                  onClick={() => void (expired ? resale.refund() : resale.settle(listing))}
+                >
+                  {expired ? 'Refund the buyer' : 'Finish the sale'}
+                </button>
+              )}
+              {live && (isHolder || isSeller) && (
+                <button
+                  className="btn btn-outline btn-sm"
+                  title="A calendar file with alerts one day and one hour before. It does not mention the terms."
+                  onClick={() => downloadReminder(id, o.expiry)}
+                >
+                  Remind me before it expires
+                </button>
+              )}
+              {(status === 'Settled' || status === 'Cancelled') &&
+                isParty &&
+                !disclosed &&
+                (consented ? (
+                  <span className="tag">you agreed to publish · waiting for the other side</span>
+                ) : (
+                  <button
+                    className="btn btn-outline btn-sm"
+                    onClick={() =>
+                      setAsking({
+                        text: `Publish the type, size, strike and premium? ${o.holder === zeroAddress ? 'Everyone' : 'Once both sides agree, everyone'} can read them, for good.`,
+                        yes: 'Yes, I agree',
+                        go: () => void call('Agree to publish the terms', 'discloseTerms', [id]),
+                      })
+                    }
+                  >
+                    Make terms public
+                  </button>
+                ))}
+              {disclosed && <span className="tag tag-green">terms are public</span>}
+              {(status === 'Active' || status === 'Open') && expired && (
+                <button
+                  className="btn btn-outline btn-sm"
+                  onClick={() => call('Settle: return collateral', 'settle', [id])}
+                >
+                  {exercised === true ? 'Close on-chain (optional)' : 'Settle & return collateral'}
+                </button>
+              )}
+            </fieldset>
+            {(status === 'Auction' ||
+              status === 'Awarding' ||
+              status === 'Pending' ||
+              (status === 'Active' && isHolder) ||
+              ((status === 'Settled' || status === 'Cancelled') && isParty && !disclosed) ||
+              (status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned)) && (
+              <details className="why">
+                <summary>How this step works, and what stays private</summary>
+                {status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned && (
+                  <p className="muted small">
+                    {premiumViewers === 0n
+                      ? 'Pick a buyer and they see your premium, so it can no longer be a secret minimum. That is why an auction has to start before anyone is invited.'
+                      : 'Someone can already read your premium, so this offer can no longer be auctioned: its minimum would not be secret. Offer it to more buyers, or cancel.'}
+                  </p>
+                )}
+                {(status === 'Auction' || status === 'Awarding') && (
+                  <p className="muted small">
+                    Sealed-bid auction. Each bid is an encrypted transfer; the contract keeps the best bid, the
+                    second-best bid and the leading bidder as ciphertexts, so nobody, the writer included, sees a bid.
+                    The winner pays the second-highest bid, never below the writer's secret reserve. Only the winner's
+                    address is ever decrypted. Losing bids are withdrawn after settlement.
+                  </p>
+                )}
+                {status === 'Pending' && (
+                  <p className="muted small">
+                    The buyer's premium is in escrow. Confirming fetches one publicly decrypted bit (were premium and
+                    collateral both funded?) with KMS signatures, which the contract verifies before activating or
+                    refunding.
+                  </p>
+                )}
+                {status === 'Active' && isHolder && (
+                  <p className="muted small">
+                    Exercise pulls both tokens from you, one of them an encrypted zero, so a call and a put look
+                    identical on-chain. If you can't pay in full, everything is refunded in the same transaction, and
+                    nobody watching can tell whether it succeeded.
+                  </p>
+                )}
+                {(status === 'Settled' || status === 'Cancelled') && isParty && !disclosed && (
+                  <p className="muted small">
+                    Optional: once both sides agree, the type, size, strike and premium become publicly decryptable,
+                    with a KMS proof anyone can verify. Useful for reporting or a public track record.
+                  </p>
+                )}
+              </details>
+            )}
+            <TxStatus state={tx.state} />
+          </div>
+          <div className="detail-side">
+            {terms &&
+              !offerOver &&
+              !expired &&
+              exercised !== true &&
+              status !== 'Settled' &&
+              status !== 'Cancelled' && <ProfitView terms={terms} btc={btc} writer={isWriter} />}
+            <div className="detail-meta mono small">
+              <div>
+                <span>writer</span> {shortAddr(o.writer)}
+              </div>
+              <div>
+                <span>holder</span>{' '}
+                {o.holder === zeroAddress
+                  ? '—'
+                  : sale !== 'None'
+                    ? `${shortAddr(listing?.seller)} (selling)`
+                    : shortAddr(o.holder)}
+              </div>
+              {o.holder === zeroAddress && (
+                <div>
+                  <span>buyer</span>{' '}
+                  {o.pendingBuyer !== zeroAddress
+                    ? shortAddr(o.pendingBuyer)
+                    : o.taker === zeroAddress
+                      ? 'not chosen yet'
+                      : shortAddr(o.taker)}
+                </div>
+              )}
+              {sellable && (
+                <div>
+                  <span>collateral</span>{' '}
+                  {funded === undefined ? (
+                    fundedCheck.isError ? (
+                      <>
+                        <span className={isNotReady(fundedCheck.error) ? 'muted' : 'error'}>
+                          {isNotReady(fundedCheck.error) ? 'waiting for Zama’s network' : 'check failed'}
+                        </span>{' '}
+                        <button className="btn-link" onClick={retryFunded}>
+                          retry
+                        </button>
+                      </>
+                    ) : (
+                      <span className="muted">checking…</span>
+                    )
+                  ) : funded ? (
+                    <span className="ok-text" title="Public, and checked with a signed proof from Zama's key network">
+                      locked in full ✓
+                    </span>
+                  ) : (
+                    <span className="error">never arrived</span>
+                  )}
+                </div>
+              )}
+              {priceHandle && (
+                <div>
+                  <span>{boughtResale ? 'you paid' : 'asking price'}</span> {enc(priceHandle, 'cUSDC')}
+                </div>
+              )}
+              <div>
+                <span>exercise cost</span>{' '}
+                {isCall === undefined ? enc(o.payQuote, '') : enc(isCall ? o.payQuote : o.payBase, payUnit)}
+              </div>
+              {isParty && (
+                <>
+                  <div>
+                    <span>collateral left</span>{' '}
+                    {isCall === undefined
+                      ? enc(o.collateralBase, '')
+                      : enc(isCall ? o.collateralBase : o.collateralQuote, isCall ? 'cBTC' : 'cUSDC')}
+                  </div>
+                  {o.holder !== zeroAddress && (
+                    <div>
+                      <span>exercised</span>{' '}
+                      {reveal && exercised !== undefined ? (
+                        exercised ? (
+                          'yes'
+                        ) : (
+                          'no'
+                        )
+                      ) : (
+                        <span className="muted">encrypted</span>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

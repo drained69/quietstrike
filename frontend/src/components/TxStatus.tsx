@@ -18,7 +18,7 @@ function Line({ state }: { state: TxState }) {
       <span className="tx-dot" />
       <span className="tx-label">{state.label}</span>
       {state.status === 'pending' && <span className="tx-hint">{hint}</span>}
-      {state.status === 'done' && <span>done</span>}
+      {state.status === 'done' && <span className="tx-hint">✓ Done</span>}
       {state.hash &&
         (IS_LOCAL ? (
           <span className="mono">{state.hash.slice(0, 10)}…</span>

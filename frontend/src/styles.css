@@ -576,6 +576,8 @@ main {
 }
 .seg-full button {
   flex: 1;
+  padding: 6px 2px;
+  white-space: nowrap;
 }
 .form-grid {
   display: grid;
@@ -1745,11 +1747,8 @@ a.path:hover {
 }
 @media (max-width: 640px) {
   /* The connected address needs the room; the app links to the docs from its first tab and footer. */
-  .header-app .nav {
+  .app-docs {
     display: none;
-  }
-  .header-app .header-inner {
-    grid-template-columns: 1fr auto;
   }
   .tabs {
     gap: 0;
@@ -2300,10 +2299,6 @@ a.path:hover {
 
 /* ---------- app: price and profit at a glance ---------- */
 .ticker {
-  margin-left: auto;
-  align-self: center;
-  flex: none;
-  padding-left: 16px;
   font-size: 14px;
   color: var(--muted);
 }
@@ -2360,9 +2355,6 @@ a.path:hover {
   .how-step h3 {
     font-size: 28px;
   }
-  .ticker {
-    display: none;
-  }
   .phone-only {
     display: inline;
   }
@@ -2385,5 +2377,120 @@ a.path:hover {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* ---------- app layout ---------- */
+.header-app .header-inner {
+  grid-template-columns: 1fr auto;
+}
+.header-app .header-right {
+  align-items: center;
+  gap: 24px;
+}
+.app-docs {
+  font-size: 15.5px;
+  color: var(--ink-2);
+}
+.app-docs:hover {
+  color: var(--ink);
+}
+.book-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+}
+.stage-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.stage-cell > * {
+  margin: 0;
+}
+.form-grid span.field-hint {
+  margin: 6px 0 0;
+  font-family: var(--sans);
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+.docs-link {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.token-balance .balance-error {
+  font-size: 13.5px;
+  letter-spacing: 0;
+}
+
+/* An open option: what to do on the left, the numbers behind it on the right. */
+.detail-main > p {
+  margin: 12px 0 0;
+}
+.detail-main > .now,
+.detail-main > .deal {
+  margin-bottom: 16px;
+}
+.detail-main .sell-two {
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+}
+.detail-side > .detail-meta {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  margin: 16px 0 0;
+}
+@media (min-width: 1000px) {
+  .book-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 0 40px;
+    align-items: start;
+  }
+  .book-detail > .lifecycle {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 999px) {
+  .detail-side {
+    margin-top: 20px;
+    padding-top: 4px;
+    border-top: 1px solid var(--line);
+  }
+}
+.detail-side > .profit {
+  margin: 12px 0 0;
+}
+.detail-side .profit-facts {
+  grid-template-columns: 1fr 1fr;
+}
+.detail-main .sell:not(.sell-two) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.detail-main .sell-card > .btn {
+  margin-top: 0;
+}
+.token-symbol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.token-symbol .tag {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .form-grid .span-2 {
+    grid-column: auto;
+  }
+  .token-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
   }
 }

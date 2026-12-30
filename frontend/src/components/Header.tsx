@@ -148,29 +148,29 @@ export function ConnectButton({ size }: { size?: 'lg' }) {
 }
 
 export function Header({ page }: { page: 'home' | 'app' | 'docs' }) {
-  // Leaving the app mid-transaction would lose its status, so links out of it open a new tab.
-  const out = page === 'app' ? { target: '_blank', rel: 'noreferrer' } : {};
   return (
     <header className={`header header-${page}`}>
       <div className="header-inner">
         <Logo />
-        <nav className="nav">
-          <a href="/#features" {...out}>
-            Features
-          </a>
-          <a href="/#how" {...out}>
-            How it works
-          </a>
-          <a href="/#privacy" {...out}>
-            Privacy
-          </a>
-          <a href="/docs" className={page === 'docs' ? 'nav-docs on' : 'nav-docs'} {...out}>
-            Docs
-          </a>
-        </nav>
+        {page !== 'app' && (
+          <nav className="nav">
+            <a href="/#features">Features</a>
+            <a href="/#how">How it works</a>
+            <a href="/#privacy">Privacy</a>
+            <a href="/docs" className={page === 'docs' ? 'nav-docs on' : 'nav-docs'}>
+              Docs
+            </a>
+          </nav>
+        )}
         <div className="header-right">
           {page === 'app' ? (
-            <ConnectButton />
+            <>
+              {/* A new tab: leaving the app mid-transaction would lose its status. */}
+              <a href="/docs" className="app-docs" target="_blank" rel="noreferrer">
+                Docs
+              </a>
+              <ConnectButton />
+            </>
           ) : (
             <a className="btn btn-dark" href="/app">
               Launch app

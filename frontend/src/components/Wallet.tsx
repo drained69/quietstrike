@@ -46,7 +46,7 @@ export function Wallet() {
   return (
     <div className="panel">
       <div className="panel-head">
-        <h3 className="mono-title">Confidential wallet</h3>
+        <h2 className="mono-title">Confidential wallet</h2>
         {permit.hasPermit ? (
           <span className="head-actions">
             <span className="tag tag-green">unlocked</span>
@@ -266,6 +266,14 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
                 demo wrapper
               </span>
             )}
+            {isOperator.data && (
+              <span
+                className="tag"
+                title="The options contract can move this token when you write or exercise an option"
+              >
+                trading approved ✓
+              </span>
+            )}
           </div>
           <div
             className="muted small mono"
@@ -287,8 +295,11 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
               updating…
             </span>
           ) : balance.error ? (
-            <span className="error small" title={errorMessage(balance.error)}>
-              error
+            <span className="small balance-error">
+              <span className="error">{errorMessage(balance.error)}</span>{' '}
+              <button className="btn-link" disabled={balance.isFetching} onClick={() => void balance.refetch()}>
+                {balance.isFetching ? 'Trying…' : 'Try again'}
+              </button>
             </span>
           ) : (
             <>
@@ -338,11 +349,7 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
             Finish unshield
           </button>
         )}
-        {isOperator.data ? (
-          <span className="tag" title="The options contract can move this token as collateral when you write an option">
-            trading approved ✓
-          </span>
-        ) : (
+        {!isOperator.data && (
           <button
             className="btn btn-outline btn-sm"
             onClick={approve}
