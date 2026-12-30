@@ -128,6 +128,8 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
     address: ADDR.options,
     abi: OPTIONS_ABI,
     functionName: 'optionCount',
+    // Someone else's new offer or auction only shows up here. The reads below refresh options already counted.
+    query: { refetchInterval: 12_000 },
   });
   const n = Number((count.data as bigint | undefined) ?? 0n);
   const ids = Array.from({ length: n }, (_, i) => BigInt(n - i)); // newest first
