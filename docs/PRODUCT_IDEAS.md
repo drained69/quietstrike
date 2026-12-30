@@ -9,10 +9,10 @@ function, UX, mainnet readiness) per day of work. The first three are worth buil
 
 Today the option type is public, and so is the token each leg moves. An observer who sees cBTC go into escrow
 knows it is a covered call. Fix: every option escrows **both** tokens. The writer sends an encrypted amount of
-cBTC *and* of cUSDC, one of them an encrypted zero, and the type becomes an `ebool`. Purchase, exercise and
+cBTC _and_ of cUSDC, one of them an encrypted zero, and the type becomes an `ebool`. Purchase, exercise and
 settle move both legs with `FHE.select(isCall, …)`, so every transaction looks the same on-chain.
 
-- Confidentiality: removes the last economic field that is public. After this, the chain shows only *that*
+- Confidentiality: removes the last economic field that is public. After this, the chain shows only _that_
   two addresses traded an option on a pair, and when.
 - Cost: about 2x the HCU of today's write and exercise, still well under the 20M per-transaction cap
   (writeOption is 4.3M today).
@@ -40,19 +40,19 @@ risk** without seeing individual trades, or sees both if granted.
 
 ## Strong follow-ups
 
-| Idea | Why it matters | Effort |
-|---|---|---|
-| **Covered-call vault.** Depositors pool cBTC; the vault writes weekly calls with encrypted strikes and shares premium pro rata. | Turns a desk for pros into a one-click yield product for retail. Strategies run without being front-run. | 3-4 days |
-| **Partial exercise and partial fills** with an encrypted fraction | Real options are exercised in pieces; keeps size private even across several fills. | 1 day |
-| **Secondary market for positions.** List a held option at an encrypted ask; the buyer pays via `transferAndCall`. | `transferPosition` exists; this makes it tradeable. | 1-2 days |
-| **Standard weekly expiries** plus batch settle | Free-form expiries fingerprint traders. Common buckets make everyone look alike. | 0.5 day |
-| **Optional cash settlement with an encrypted strike.** Compare a public oracle price with the encrypted strike via `FHE.gt`, pay `select(itm, payoff, 0)`. | Lets users avoid holding the full exercise amount. The strike stays secret even though the price is public. | 2 days |
-| **Gasless relayed actions** (EIP-712 meta-transactions for confirm and settle) | Anyone can confirm or settle; a keeper does it, so users never come back for housekeeping. | 1 day |
-| **Signed audit export.** The delegate downloads a report of decrypted positions with the KMS proofs. | Compliance teams want a file, not a dashboard. | 1 day |
+| Idea                                                                                                                                                       | Why it matters                                                                                              | Effort   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------- |
+| **Covered-call vault.** Depositors pool cBTC; the vault writes weekly calls with encrypted strikes and shares premium pro rata.                            | Turns a desk for pros into a one-click yield product for retail. Strategies run without being front-run.    | 3-4 days |
+| **Partial exercise and partial fills** with an encrypted fraction                                                                                          | Real options are exercised in pieces; keeps size private even across several fills.                         | 1 day    |
+| ✅ Built, not deployed: **Secondary market for positions.** List a held option at an encrypted ask; the buyer pays via `transferAndCall`.                  | `transferPosition` exists; this makes it tradeable.                                                         | 1-2 days |
+| ✅ Expiries built: **Standard weekly expiries** plus batch settle                                                                                          | Free-form expiries fingerprint traders. Common buckets make everyone look alike.                            | 0.5 day  |
+| **Optional cash settlement with an encrypted strike.** Compare a public oracle price with the encrypted strike via `FHE.gt`, pay `select(itm, payoff, 0)`. | Lets users avoid holding the full exercise amount. The strike stays secret even though the price is public. | 2 days   |
+| **Gasless relayed actions** (EIP-712 meta-transactions for confirm and settle)                                                                             | Anyone can confirm or settle; a keeper does it, so users never come back for housekeeping.                  | 1 day    |
+| **Signed audit export.** The delegate downloads a report of decrypted positions with the KMS proofs.                                                       | Compliance teams want a file, not a dashboard.                                                              | 1 day    |
 
 ## UX ideas (small, high polish)
 
-- **Payoff chart** in the expanded row once terms are decrypted: break-even, max gain, max loss.
+- ✅ **Payoff chart** in the expanded row once terms are decrypted: break-even, max gain, max loss.
 - **Share link for RFQ:** "send this to your counterparty" opens the desk on that option with the taker field filled.
 - **Inbox badge:** count of options offered to me that I haven't decrypted yet.
 - **Wallet guidance:** a three-step progress strip (get tokens → shield → approve) that hides once done.

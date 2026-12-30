@@ -39,11 +39,13 @@ const out = {
     cBTC: addr('cBTC'),
     cUSDC: addr('cUSDC'),
     demo: addr('DemoMaker'),
+    resale: addr('OptionResale'), // zero until deployed: the app hides resale
   },
   abis: {
     options: abi('ConfidentialOptions.sol/ConfidentialOptions.json'),
     faucet: abi('mocks/FaucetToken.sol/FaucetToken.json'),
     demo: abi('DemoMaker.sol/DemoMaker.json'),
+    resale: abi('OptionResale.sol/OptionResale.json'),
   },
 };
 

@@ -17,8 +17,10 @@ export const deployment = raw as {
     cUSDC: Address;
     /** Keyless on-chain counterparty that writes demo options and runs demo auctions. */
     demo?: Address;
+    /** Private resale of held options. */
+    resale?: Address;
   };
-  abis: { options: Abi; faucet: Abi; demo?: Abi };
+  abis: { options: Abi; faucet: Abi; demo?: Abi; resale?: Abi };
 };
 
 export const ADDR = deployment.addresses;
@@ -26,6 +28,10 @@ export const OPTIONS_ABI = deployment.abis.options;
 export const FAUCET_ABI = deployment.abis.faucet;
 export const DEMO_ABI = deployment.abis.demo ?? [];
 export const HAS_DEMO = !!ADDR.demo && !/^0x0+$/.test(ADDR.demo) && DEMO_ABI.length > 0;
+export const RESALE_ABI = deployment.abis.resale ?? [];
+/** The resale contract, or undefined while it is not deployed, which hides every resale control. */
+export const RESALE: Address | undefined =
+  ADDR.resale && !/^0x0+$/.test(ADDR.resale) && RESALE_ABI.length > 0 ? ADDR.resale : undefined;
 export const IS_DEPLOYED = deployment.deployed;
 export const OFFICIAL_QUOTE = !!deployment.officialQuote;
 export const FAUCET_KIND = deployment.faucet ?? {
@@ -33,7 +39,7 @@ export const FAUCET_KIND = deployment.faucet ?? {
   mUSDC: 'faucet',
 };
 /** Every contract whose encrypted values this app decrypts: one permit signature covers them all. */
-export const DECRYPT_CONTRACTS: Address[] = [ADDR.options, ADDR.cBTC, ADDR.cUSDC];
+export const DECRYPT_CONTRACTS: Address[] = [ADDR.options, ADDR.cBTC, ADDR.cUSDC, ...(RESALE ? [RESALE] : [])];
 
 /** Actions for confidentialTransferAndCall into ConfidentialOptions: data = abi.encode(uint8 action, uint256 id). */
 export const ACTION_BUY = 1;

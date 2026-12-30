@@ -3,20 +3,16 @@ import { useState } from 'react';
 import { type Address, type Hex, zeroAddress } from 'viem';
 import { useAccount } from 'wagmi';
 import { ADDR, OPTIONS_ABI } from '../lib/deployment';
-import { errorMessage, formatUnits6, parseUnits6, shortAddr } from '../lib/format';
+import { expiryChoices } from '../lib/expiries';
+import { errorMessage, formatExpiry, formatUnits6, parseUnits6, shortAddr } from '../lib/format';
+import { breakEven } from '../lib/profit';
+import { useBtcPrice } from '../lib/useBtcPrice';
 import { useDeskApproval } from '../lib/useDeskApproval';
 import { useTx } from '../lib/useTx';
 import { usePermit } from './Desk';
 import { AddressField, checkAddress } from './AddressField';
 import { TxStatus } from './TxStatus';
 import { Term } from './Term';
-
-const EXPIRIES = [
-  { label: '1h', secs: 3_600 },
-  { label: '1d', secs: 86_400 },
-  { label: '7d', secs: 7 * 86_400 },
-  { label: '30d', secs: 30 * 86_400 },
-];
 
 /** The contract's range (MAX_SIZE, MAX_STRIKE). Outside it an offer is written but can never be funded, silently. */
 const MAX_SIZE = 1_000_000n * 1_000_000n;
@@ -30,9 +26,13 @@ export function WriteOption() {
 
   const [isCall, setIsCall] = useState(true);
   const [size, setSize] = useState('0.1');
-  const [strike, setStrike] = useState('110000');
+  const btc = useBtcPrice();
+  // Until someone types a strike, suggest one about 10% out of the money, to the nearest 1,000.
+  const [typedStrike, setStrike] = useState<string>();
+  const strike =
+    typedStrike ?? (btc ? String(Math.round((Number(btc.price) / 1e9) * (isCall ? 1.1 : 0.9)) * 1_000) : '110000');
   const [premium, setPremium] = useState('150');
-  const [expiry, setExpiry] = useState(EXPIRIES[2].secs);
+  const [expiry, setExpiry] = useState('friday-0');
   const [taker, setTaker] = useState('');
   const [formError, setFormError] = useState('');
   const [working, setWorking] = useState(false); // stays on between the parts, when no transaction is pending
@@ -66,11 +66,13 @@ export function WriteOption() {
   const buyer = checkAddress(taker, [[address, 'This is your own wallet. Leave it empty to choose a buyer later.']]);
   const written = tx.state.status === 'done' && !!tx.state.label?.startsWith('Write');
 
-  const term =
-    EXPIRIES.find((x) => x.secs === expiry)
-      ?.label.replace('h', ' hour')
-      .replace('d', ' days') ?? '';
-  const termText = term === '1 days' ? '1 day' : term;
+  const nowSecs = () => Math.floor(Date.now() / 1000);
+  const choices = expiryChoices(nowSecs());
+  const pick = (from = choices) => from.find((x) => x.key === expiry) ?? from[2];
+  const picked = pick();
+  const termText = picked.dated
+    ? `before ${formatExpiry(BigInt(picked.ts))}`
+    : `within ${picked.key === 'hour' ? '1 hour' : '1 day'}`;
   const fmt = (x: string) => {
     try {
       return formatUnits6(parseUnits6(x || '0'));
@@ -82,11 +84,28 @@ export function WriteOption() {
     notional === undefined
       ? 'Enter a size, strike and premium to see the deal.'
       : (isCall
-          ? `You lock ${fmt(size)} cBTC and earn ${fmt(premium)} cUSDC when someone buys. If they exercise within ${termText}, they pay you ${formatUnits6(notional)} cUSDC for it, a sale at ${fmt(strike)} per BTC. If not, your cBTC comes back.`
-          : `You lock ${formatUnits6(notional)} cUSDC and earn ${fmt(premium)} cUSDC when someone buys. If they exercise within ${termText}, you buy ${fmt(size)} cBTC from them at ${fmt(strike)} per BTC. If not, your cUSDC comes back.`) +
+          ? `You lock ${fmt(size)} cBTC and earn ${fmt(premium)} cUSDC when someone buys. If they exercise ${termText}, they pay you ${formatUnits6(notional)} cUSDC for it, a sale at ${fmt(strike)} per BTC. If not, your cBTC comes back.`
+          : `You lock ${formatUnits6(notional)} cUSDC and earn ${fmt(premium)} cUSDC when someone buys. If they exercise ${termText}, you buy ${fmt(size)} cBTC from them at ${fmt(strike)} per BTC. If not, your cUSDC comes back.`) +
         (buyer.address
           ? ` It is offered to ${shortAddr(buyer.address)}.`
           : ' Nobody can buy it until you pick a buyer or start an auction.');
+
+  // Where the strike sits against the market. A guide only: the contract never reads a price.
+  let market = '';
+  if (btc && notional !== undefined) {
+    try {
+      const k = parseUnits6(strike);
+      const tenths = ((k - btc.price) * 1_000n) / btc.price;
+      const gap = `${(Math.abs(Number(tenths)) / 10).toFixed(1)}% ${tenths < 0n ? 'below' : 'above'}`;
+      const even = breakEven({ isCall, size: parseUnits6(size), strike: k, cost: parseUnits6(premium) });
+      market =
+        `BTC is about ${formatUnits6(btc.price, 0)} now, so this strike is ${gap} the market.` +
+        (even === undefined ? '' : ` The buyer breaks even at ${formatUnits6(even, 0)}.`) +
+        ((isCall ? k < btc.price : k > btc.price) ? ' The buyer could exercise at a profit straight away.' : '');
+    } catch {
+      /* an unfinished number: nothing to compare yet */
+    }
+  }
 
   const submit = async () => {
     setFormError('');
@@ -125,7 +144,7 @@ export function WriteOption() {
         { encrypts: true },
       );
       // 2. Submit ciphertext handles + proof. The contract escrows both legs; one of them is zero.
-      const expiryTs = BigInt(Math.floor(Date.now() / 1000) + expiry);
+      const expiryTs = BigInt(pick(expiryChoices(nowSecs())).ts);
       await tx.send('Write option and escrow collateral (both legs)', {
         address: ADDR.options,
         abi: OPTIONS_ABI,
@@ -204,19 +223,19 @@ export function WriteOption() {
             <em>cUSDC</em>
           </div>
         </label>
-        <div className="field" role="group" aria-label="Expires in">
+        <div className="field" role="group" aria-label="Expires">
           <span>
             <Term k="expiry" end>
-              Expires in
+              Expires
             </Term>
           </span>
           <div className="seg seg-full">
-            {EXPIRIES.map((x) => (
+            {choices.map((x) => (
               <button
-                key={x.label}
-                className={expiry === x.secs ? 'on' : ''}
-                aria-pressed={expiry === x.secs}
-                onClick={() => setExpiry(x.secs)}
+                key={x.key}
+                className={picked.key === x.key ? 'on' : ''}
+                aria-pressed={picked.key === x.key}
+                onClick={() => setExpiry(x.key)}
               >
                 {x.label}
               </button>
@@ -229,6 +248,11 @@ export function WriteOption() {
           <p className="muted small">Leave empty to pick a buyer or run a sealed-bid auction after you write it.</p>
         </div>
       </div>
+
+      <p className="muted small">
+        {market} The dates are Fridays, 08:00 UTC. Expiry is public, so a common date keeps your option from standing
+        out.
+      </p>
 
       <p className="plain">
         <span className="deal-label">In plain words</span>

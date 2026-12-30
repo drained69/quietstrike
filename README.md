@@ -12,7 +12,7 @@ Settlement is a physical token swap, so the protocol needs no price oracle.
 | **Documentation**    | https://quietstrike.vercel.app/docs                                                                     |
 | **Network**          | BSC testnet (chain 97), on the Zama Protocol                                                            |
 | **Submission**       | BNB Privacy Hackathon, Zama track: Confidential Onchain Finance                                         |
-| **Status**           | Working testnet release, source-verified contracts, 38 passing contract tests, internal security review |
+| **Status**           | Working testnet release, source-verified contracts, 50 passing contract tests, internal security review |
 
 ---
 
@@ -65,6 +65,12 @@ expiry date, but none of these figures, nor that the option was a call.
 - **Post-quantum confidentiality.** Encrypted terms rely on Zama's lattice-based TFHE, believed to resist quantum attacks.
   Signatures are still classical; see [the scope](#post-quantum-confidentiality).
 - **No oracle.** Exercise is a physical swap that either completes in full or refunds in full.
+- **Live profit view.** Break-even, current exercise value and a payoff chart for every option you can read, worked out in
+  the browser. The BTC price is Chainlink's testnet feed, for display only; no contract reads it.
+- **Expiry reminders.** A calendar file that names no terms, and a last-day warning when an option is worth exercising.
+- **Weekly expiries.** Shared Friday 08:00 UTC dates, so an option does not stand out by its public expiry.
+- **Private resale (built and tested, not deployed yet).** `OptionResale` lets a holder sell before expiry at an encrypted
+  price, swapping the option and the payment together. It is an add-on: `ConfidentialOptions` does not change.
 - **Three ways to sell.** Name a buyer, share terms privately with chosen market makers (RFQ), or run a sealed-bid auction.
 - **Sealed-bid Vickrey auctions.** Bids and the reserve are never revealed. The winner pays the second-highest bid, never
   below the reserve, and only the winner's address is decrypted.
@@ -402,7 +408,7 @@ npm test
 npm run lint
 ```
 
-The 38 end-to-end tests run on the FHEVM mock, which simulates encrypted inputs, access control and KMS-signed decryptions.
+The 50 end-to-end tests run on the FHEVM mock, which simulates encrypted inputs, access control and KMS-signed decryptions.
 
 | Area                     | What is covered                                                                           |
 | ------------------------ | ----------------------------------------------------------------------------------------- |
@@ -412,6 +418,7 @@ The 38 end-to-end tests run on the FHEVM mock, which simulates encrypted inputs,
 | Proofs                   | Forged results and replayed proofs are rejected                                           |
 | Auctions                 | Second-price award, sole bidder, no valid bid, unfunded offer, reserve secrecy            |
 | Portfolio and settlement | Encrypted totals through every transition; batch settlement that skips ineligible options |
+| Resale                   | Atomic sale, exercised options, wrong payments, stale listings, expiry mid-sale           |
 | Tokens                   | Shield and unshield, observer access, one-transaction payments and refunds                |
 | Limits                   | Every measured entry point stays within BSC testnet's FHE compute caps                    |
 
@@ -508,13 +515,14 @@ quietstrike/
 ├── contracts/
 │   ├── contracts/
 │   │   ├── ConfidentialOptions.sol      Core protocol
+│   │   ├── OptionResale.sol             Resale of held options (add-on)
 │   │   ├── DemoMaker.sol                Testnet demo counterparty
 │   │   └── mocks/                       ERC-7984 wrapper and faucet token
 │   ├── ignition/
 │   │   ├── modules/                     Local and BSC testnet deployments
 │   │   └── deployments/                 Recorded BSC testnet deployments
 │   ├── scripts/export-frontend.mjs      Exports addresses and ABIs to the frontend
-│   └── test/ConfidentialOptions.ts      End-to-end tests
+│   └── test/                            End-to-end tests
 ├── frontend/
 │   └── src/
 │       ├── components/                  Onboarding, wallet, write form, option book, access panel

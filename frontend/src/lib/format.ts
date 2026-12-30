@@ -44,9 +44,13 @@ const CONTRACT_ERRORS: Record<string, string> = {
   InvalidStatus: 'Someone already moved this option to its next stage. The book will refresh in a moment.',
   NoBid: 'This wallet has no bid to withdraw.',
   NotApprovedTaker: 'This wallet is not approved for this offer.',
+  NotActive: 'This option is no longer live.',
+  NotDeposited: 'This option is not up for sale yet. The seller still has to move it to the resale contract.',
   NotExpired: 'This option has not expired yet.',
   NotHolder: 'Only the current holder can do this.',
+  NotInvited: 'The seller has not invited this wallet to buy.',
   NotParty: 'Only the writer or the holder can do this.',
+  NotSeller: 'Only the seller can do this.',
   NotWriter: 'Only the writer can do this.',
   TermsAlreadyShared: 'Someone can already read this premium, so it cannot be a secret auction reserve.',
 };

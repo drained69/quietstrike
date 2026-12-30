@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { type Address, type Hex, encodeAbiParameters, getAddress, isAddress, zeroAddress } from 'viem';
 import { useChainNow } from '../lib/useChainTime';
 import { useAccount, usePublicClient, useReadContract, useReadContracts } from 'wagmi';
-import { ACTION_BID, ACTION_BUY, ADDR, OPTIONS_ABI } from '../lib/deployment';
+import { ACTION_BID, ACTION_BUY, ADDR, OPTIONS_ABI, RESALE, RESALE_ABI } from '../lib/deployment';
 import {
   errorMessage,
   formatExpiry,
@@ -22,12 +22,17 @@ import {
 import { readUntil } from '../lib/poll';
 import { useDeskApproval } from '../lib/useDeskApproval';
 import { useTx } from '../lib/useTx';
+import { downloadReminder } from '../lib/calendar';
+import { exerciseValue } from '../lib/profit';
+import { useBtcPrice } from '../lib/useBtcPrice';
 import { Countdown } from './Countdown';
 import { usePermit } from './Desk';
 import { AddressField, checkAddress } from './AddressField';
 import { TxStatus } from './TxStatus';
 import { Term } from './Term';
-import { type Role, STAGE_LABEL, STATUS, dealSentence, lifecycleStep, nowLine } from '../lib/explain';
+import { ProfitView } from './ProfitView';
+import { InviteForm, type Listing, SellForm, saleStatus, useResale } from './ResalePanel';
+import { type Role, STAGE_LABEL, STATUS, dealSentence, lifecycleStep, nowLine, saleLine } from '../lib/explain';
 
 /** Bidding windows offered when the writer starts a sealed-bid auction. */
 const WINDOWS = [
@@ -69,6 +74,9 @@ type Row = {
   bidHandle: Hex | undefined;
   invited: boolean;
   premiumViewers: bigint;
+  listing: Listing | undefined;
+  /** Invited to buy this option from its current holder. */
+  resaleInvited: boolean;
 };
 
 const callData = (action: number, id: bigint) =>
@@ -80,7 +88,10 @@ const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toL
 const asBool = (x: unknown): boolean | undefined =>
   x === undefined ? undefined : x === true || x === 1n || x === 1 || x === 'true';
 
-const READS = 9; // contract reads per option
+const READS = RESALE ? 11 : 9; // contract reads per option
+
+/** From here on, an option that is worth something counts as urgent: unexercised, it is lost at expiry. */
+const LAST_CALL = 86_400;
 
 /** Options settled per transaction. Five measure 9.1M HCU and 8.4M gas, safely under BSC testnet's caps of 20M HCU and
  *  16.7M gas (contracts/test: "fits a full UI batch"). Larger batches would revert, so the button settles in chunks. */
@@ -90,7 +101,17 @@ const SETTLE_BATCH = 5;
 const PAGE = 20;
 
 /** Steps that hold up money or a deadline, counted on the tab. Exercising and finding a buyer can wait. */
-const URGENT = ['buy', 'bid', 'confirm', 'close bidding', 'reveal winner', 'settle', 'withdraw bid', 'cancel'];
+const URGENT = [
+  'buy',
+  'bid',
+  'confirm',
+  'close bidding',
+  'reveal winner',
+  'settle',
+  'withdraw bid',
+  'cancel',
+  'refund',
+];
 
 /** `onNeeds` reports whether an option is waiting for this wallet, so the tab can show how many are. */
 type OnNeeds = (id: bigint, needed: boolean) => void;
@@ -141,6 +162,12 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
       { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'bidOf', args: [id, address] },
       { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'isInvitedBidder', args: [id, address] },
       { address: ADDR.options, abi: OPTIONS_ABI, functionName: 'premiumViewers', args: [id] },
+      ...(RESALE
+        ? [
+            { address: RESALE, abi: RESALE_ABI, functionName: 'getListing', args: [id] },
+            { address: RESALE, abi: RESALE_ABI, functionName: 'isInvited', args: [id, address] },
+          ]
+        : []),
     ]),
     batchSize: 16_384, // calldata bytes per multicall: about 25 options per RPC request instead of 2
     // A new option anywhere changes this list. Keep showing the current rows until the longer list arrives: unmounting
@@ -165,6 +192,8 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
         bidHandle: at(6) as Hex | undefined,
         invited: (at(7) as boolean | undefined) ?? false,
         premiumViewers: (at(8) as bigint | undefined) ?? 0n,
+        listing: RESALE ? (at(9) as Listing | undefined) : undefined,
+        resaleInvited: RESALE ? ((at(10) as boolean | undefined) ?? false) : false,
       };
     })
     .filter((r): r is Row => !!r.o)
@@ -175,7 +204,8 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
         same(r.o.holder, address) ||
         same(r.o.pendingBuyer, address) ||
         r.approved ||
-        r.invited,
+        r.invited ||
+        (same(r.o.holder, RESALE) && (r.resaleInvited || same(r.listing?.seller, address))),
     );
 
   // Expired options whose collateral is still in escrow, across the whole book. Anyone may settle them.
@@ -306,6 +336,8 @@ function OptionRow({
   bidHandle,
   invited,
   premiumViewers,
+  listing,
+  resaleInvited,
   startOpen,
   onNeeds,
 }: Row & { startOpen: boolean; onNeeds: OnNeeds }) {
@@ -331,8 +363,16 @@ function OptionRow({
   const isWriter = same(o.writer, address);
   const isHolder = same(o.holder, address);
   const isParty = isWriter || isHolder;
+  // Resale: while an option is for sale, the resale contract is its holder.
+  const forSale = same(o.holder, RESALE);
+  const sale = forSale ? saleStatus(listing) : 'None';
+  const isSeller = forSale && sale !== 'None' && same(listing?.seller, address);
+  const isSaleBuyer = sale === 'Pending' && same(listing?.buyer, address);
+  const saleOffered = forSale && resaleInvited && (sale === 'Listed' || isSaleBuyer);
+  /** This holder bought it from another holder, so what it cost them is the resale price, not the premium. */
+  const boughtResale = isHolder && saleStatus(listing) === 'Sold' && same(listing?.buyer, address);
   // Invited bidders read the contract terms but not the premium (the auction's secret reserve).
-  const canSeeTerms = isParty || approved || invited;
+  const canSeeTerms = isParty || approved || invited || isSeller || (forSale && resaleInvited);
   const now = useChainNow();
   const expired = now >= Number(o.expiry);
   const status = STATUS[o.status] ?? 'None';
@@ -341,14 +381,22 @@ function OptionRow({
   const auctioned = !!auction && auction.biddingEnd > 0n;
   const biddingOpen = status === 'Auction' && auction !== undefined && now < Number(auction.biddingEnd);
   const ownBid = hasBid && bidHandle && !/^0x0+$/.test(bidHandle) ? bidHandle : undefined;
-  const seesPremium = isParty || approved;
+  const seesPremium = isParty || approved || isSeller;
 
   const termHandles = [o.isCall, o.size, o.strike, ...(seesPremium ? [o.premium] : []), o.payBase, o.payQuote];
-  const partyHandles = isParty ? [o.collateralBase, o.collateralQuote, o.exercised] : [];
-  const inputs = [...termHandles, ...partyHandles, ...(ownBid ? [ownBid] : [])].map((h) => ({
-    encryptedValue: h,
-    contractAddress: ADDR.options,
-  }));
+  const partyHandles = isParty
+    ? [o.collateralBase, o.collateralQuote, o.exercised]
+    : isSeller || saleOffered
+      ? [o.exercised]
+      : [];
+  const priceHandle = isSeller || saleOffered || boughtResale ? listing?.price : undefined;
+  const inputs = [
+    ...[...termHandles, ...partyHandles, ...(ownBid ? [ownBid] : [])].map((h) => ({
+      encryptedValue: h,
+      contractAddress: ADDR.options,
+    })),
+    ...(priceHandle ? [{ encryptedValue: priceHandle, contractAddress: RESALE! }] : []),
+  ];
   const clear = useDecryptValues(inputs, {
     enabled: reveal && permit.hasPermit && canSeeTerms,
     // A new handle (a bid, a settlement) changes the query key: keep showing what is already decrypted meanwhile.
@@ -474,18 +522,21 @@ function OptionRow({
 
   /** Buy in one transaction: send the encrypted premium with confidentialTransferAndCall. The contract's ERC-7984
    *  receiver returns an encrypted "ok", and the token refunds automatically if the amount is wrong. */
-  const payAndCall = (label: string, amount: bigint, action: number) => {
-    return tx.run(
-      label,
-      () =>
-        sendQuote.mutateAsync({
-          to: ADDR.options,
-          amount,
-          data: callData(action, id),
-        }),
-      { refresh: true, encrypts: true },
-    );
-  };
+  const payTo = (label: string, to: Address, amount: bigint, data: Hex) =>
+    tx.run(label, () => sendQuote.mutateAsync({ to, amount, data }), { refresh: true, encrypts: true });
+  const payAndCall = (label: string, amount: bigint, action: number) =>
+    payTo(label, ADDR.options, amount, callData(action, id));
+  const resale = useResale({
+    id,
+    tx,
+    chain,
+    pay: payTo,
+    proof: async (label, handle) => {
+      const res = await signedProof(label, handle);
+      return { value: asBool(res.clearValues[handle]) === true, decryptionProof: res.decryptionProof };
+    },
+  });
+  const salePrice = priceHandle ? (v(priceHandle) as bigint | undefined) : undefined;
   /** Pay, then confirm. The purchase handle only exists once the payment is mined, so read it back first. */
   const buy = (amount: bigint) =>
     chain(async () => {
@@ -503,6 +554,7 @@ function OptionRow({
   const lacks = (need: bigint | undefined, have: bigint | undefined) =>
     permit.hasPermit && need !== undefined && have !== undefined && have < need;
   const shortPremium = lacks(premium, balQuote.data);
+  const shortSale = saleOffered && lacks(salePrice, balQuote.data);
 
   /** Sealed bid: the encrypted amount goes to the contract with confidentialTransferAndCall. A bid under the
    *  secret reserve comes straight back from the token, and nobody, the writer included, can read it. */
@@ -561,8 +613,17 @@ function OptionRow({
   const exercised = v(o.exercised);
   const isPendingBuyer = same(o.pendingBuyer, address);
   /** What this row needs from the connected wallet, shown on the collapsed row so nobody has to open each one. */
+  const saleAction =
+    sale === 'Pending' && (isSeller || isSaleBuyer)
+      ? expired
+        ? 'refund'
+        : 'confirm'
+      : sale === 'Listed' && saleOffered && !expired && exercised === false
+        ? 'buy'
+        : undefined;
   const nextAction =
-    status === 'Open' && isWriter && !expired && funded === false
+    saleAction ??
+    (status === 'Open' && isWriter && !expired && funded === false
       ? 'cancel'
       : status === 'Open' && approved && !isWriter && !expired && funded !== false
         ? 'buy'
@@ -582,8 +643,22 @@ function OptionRow({
                       ? 'settle'
                       : status === 'Open' && isWriter && !expired && o.taker === zeroAddress && !auctioned && funded
                         ? 'find a buyer'
-                        : undefined;
-  const urgent = !!nextAction && URGENT.includes(nextAction);
+                        : undefined);
+  const btc = useBtcPrice();
+  const sizeClear = (v(o.size) ?? pub(o.size)) as bigint | undefined;
+  const strikeClear = (v(o.strike) ?? pub(o.strike)) as bigint | undefined;
+  const premiumClear = (v(o.premium) ?? pub(o.premium)) as bigint | undefined;
+  const cost = boughtResale || saleOffered ? salePrice : seesPremium ? premiumClear : undefined;
+  const terms =
+    isCall !== undefined && sizeClear !== undefined && strikeClear !== undefined
+      ? { isCall, size: sizeClear, strike: strikeClear, cost }
+      : undefined;
+  /** What exercising would make right now. */
+  const worth = terms && btc ? exerciseValue(terms, btc.price) : undefined;
+  const live = status === 'Active' && !expired && exercised !== true;
+  const lastCall = live && (isHolder || isSeller) && Number(o.expiry) - now < LAST_CALL;
+  const losing = lastCall && worth !== undefined && worth > 0n;
+  const urgent = losing || (!!nextAction && URGENT.includes(nextAction));
   useEffect(() => {
     onNeeds(id, urgent);
     return () => onNeeds(id, false);
@@ -592,50 +667,62 @@ function OptionRow({
     ? 'writer'
     : isHolder
       ? 'holder'
-      : same(o.pendingBuyer, address)
-        ? 'buyer'
-        : approved
-          ? 'offered to you'
-          : hasBid
-            ? 'bidder'
-            : invited && !auction?.settled
-              ? 'invited to bid'
-              : null;
+      : isSeller
+        ? 'seller'
+        : saleOffered
+          ? 'for sale to you'
+          : same(o.pendingBuyer, address)
+            ? 'buyer'
+            : approved
+              ? 'offered to you'
+              : hasBid
+                ? 'bidder'
+                : invited && !auction?.settled
+                  ? 'invited to bid'
+                  : null;
 
   // Plain-language guidance: where the option is, whose move it is, and the deal from this wallet's side.
   const role: Role = isWriter
     ? 'writer'
-    : isHolder
+    : isHolder || isSeller
       ? 'holder'
-      : isPendingBuyer || approved
+      : isPendingBuyer || approved || saleOffered
         ? 'buyer'
         : invited
           ? 'bidder'
           : 'viewer';
   const lostAuction = !!auction?.settled && hasBid && !isHolder;
-  const now_ = nowLine({
-    status,
-    expired,
-    role,
-    funded,
-    hasTaker: o.taker !== zeroAddress,
-    taker: o.taker,
-    premiumShared: premiumViewers > 0n,
-    biddingOpen,
-    biddingEnd: auction?.biddingEnd,
-    hasBid,
-    lostAuction,
-    auctionOver: !!auction?.settled,
-    exercised: exercised as boolean | undefined,
-    holder: o.holder,
-    pendingBuyer: o.pendingBuyer,
-    expiry: o.expiry,
-  });
-  const sizeClear = (v(o.size) ?? pub(o.size)) as bigint | undefined;
-  const strikeClear = (v(o.strike) ?? pub(o.strike)) as bigint | undefined;
-  const premiumClear = (v(o.premium) ?? pub(o.premium)) as bigint | undefined;
+  const saleText =
+    status === 'Active' && exercised !== true
+      ? saleLine({ sale, isSeller, isBuyer: isSaleBuyer, saleOffered, expired })
+      : undefined;
+  const now_ =
+    saleText ??
+    nowLine({
+      status,
+      expired,
+      role,
+      funded,
+      hasTaker: o.taker !== zeroAddress,
+      taker: o.taker,
+      premiumShared: premiumViewers > 0n,
+      biddingOpen,
+      biddingEnd: auction?.biddingEnd,
+      hasBid,
+      lostAuction,
+      auctionOver: !!auction?.settled,
+      exercised: exercised as boolean | undefined,
+      holder: o.holder,
+      pendingBuyer: o.pendingBuyer,
+      expiry: o.expiry,
+    });
   // The deal is an offer to anyone but the two parties, so it stops being true once the option is sold or the auction ends.
-  const offerOver = !isWriter && !isHolder && (o.holder !== zeroAddress || (role === 'bidder' && !!auction?.settled));
+  const offerOver =
+    !isWriter &&
+    !isHolder &&
+    !isSeller &&
+    !saleOffered &&
+    (o.holder !== zeroAddress || (role === 'bidder' && !!auction?.settled));
   const deal =
     status !== 'Cancelled' && !offerOver && isCall !== undefined && sizeClear !== undefined && strikeClear !== undefined
       ? dealSentence({
@@ -643,11 +730,11 @@ function OptionRow({
           isCall,
           size: sizeClear,
           strike: strikeClear,
-          premium: role === 'bidder' ? undefined : premiumClear,
+          premium: role === 'bidder' ? undefined : saleOffered ? salePrice : premiumClear,
           notional: (sizeClear * strikeClear) / 1_000_000n,
           expiry: o.expiry,
           taken: o.holder !== zeroAddress,
-          paid: isPendingBuyer,
+          paid: isPendingBuyer || isSaleBuyer,
         })
       : undefined;
   // Selling: a buyer the writer picks, or an auction. Showing anyone the premium rules the auction out for good,
@@ -660,6 +747,8 @@ function OptionRow({
     [address, 'This is your own wallet. Enter someone else’s.'],
     [isHolder ? o.writer : undefined, 'The writer can’t hold their own option. Pick another wallet.'],
     [ADDR.options, 'This is the options contract, not a wallet.'],
+    // Sent there without a listing, an option has no seller on record and could never come back.
+    [RESALE, 'This is the resale contract. Use “Sell this option” instead.'],
   ]);
   /** Send to the typed address, and clear the field once it worked. */
   const callTarget = (label: string, functionName: string) =>
@@ -697,13 +786,14 @@ function OptionRow({
         <div className="small">
           {formatExpiry(o.expiry)}
           {expired && <span className="muted"> · expired</span>}
+          {lastCall && <span className="last-call">expires within a day</span>}
         </div>
         <div>
           <span
             className={`stage stage-${exercised === true ? 'settled' : status.toLowerCase()}`}
             title={`Contract status: ${status}`}
           >
-            {exercised === true ? 'Exercised' : (STAGE_LABEL[status] ?? status)}
+            {exercised === true ? 'Exercised' : live && sale !== 'None' ? 'For sale' : (STAGE_LABEL[status] ?? status)}
           </span>
           {roleTag && <span className="role">{roleTag}</span>}
           {sellable && funded === false && (
@@ -758,12 +848,28 @@ function OptionRow({
               </p>
             )
           )}
+          {terms && !offerOver && !expired && exercised !== true && status !== 'Settled' && status !== 'Cancelled' && (
+            <ProfitView terms={terms} btc={btc} writer={isWriter} />
+          )}
+          {losing && (
+            <p className="now now-you">
+              <span className="now-who">Last day</span>
+              {isHolder
+                ? `Exercising now would make about ${formatUnits6(worth, 2)} cUSDC. If you do nothing before ${formatExpiry(o.expiry)}, that is lost.`
+                : `This is worth about ${formatUnits6(worth, 2)} cUSDC if exercised. If nobody buys it before ${formatExpiry(o.expiry)}, that is lost. Take it back to exercise it yourself.`}
+            </p>
+          )}
           <div className="detail-meta mono small">
             <div>
               <span>writer</span> {shortAddr(o.writer)}
             </div>
             <div>
-              <span>holder</span> {o.holder === zeroAddress ? '—' : shortAddr(o.holder)}
+              <span>holder</span>{' '}
+              {o.holder === zeroAddress
+                ? '—'
+                : sale !== 'None'
+                  ? `${shortAddr(listing?.seller)} (selling)`
+                  : shortAddr(o.holder)}
             </div>
             {o.holder === zeroAddress && (
               <div>
@@ -798,6 +904,11 @@ function OptionRow({
                 ) : (
                   <span className="error">never arrived</span>
                 )}
+              </div>
+            )}
+            {priceHandle && (
+              <div>
+                <span>{boughtResale ? 'you paid' : 'asking price'}</span> {enc(priceHandle, 'cUSDC')}
               </div>
             )}
             <div>
@@ -1065,6 +1176,24 @@ function OptionRow({
                     {formatUnits6(exerciseCost)}. {shieldMore}
                   </span>
                 )}
+                {RESALE && (
+                  <details className="why more-actions">
+                    <summary>Sell this option before it expires</summary>
+                    <div className="more-row">
+                      <SellForm
+                        writer={o.writer}
+                        value={worth}
+                        onSell={(price, buyer) =>
+                          setAsking({
+                            text: `Offer option #${id} to ${shortAddr(buyer)} for ${formatUnits6(price)} cUSDC? They will be able to read its terms for good. You can’t exercise it while it is for sale, but you can take it back until someone pays.`,
+                            yes: 'Yes, offer it for sale',
+                            go: () => void resale.sell(price, buyer),
+                          })
+                        }
+                      />
+                    </div>
+                  </details>
+                )}
                 <details className="why more-actions">
                   <summary>Give this option to another wallet</summary>
                   <div className="more-row">
@@ -1090,6 +1219,52 @@ function OptionRow({
                   </div>
                 </details>
               </>
+            )}
+            {sale === 'Listed' && isSeller && !expired && (
+              <InviteForm writer={o.writer} onInvite={resale.invite} onWithdraw={resale.withdraw} />
+            )}
+            {sale === 'Listed' && saleOffered && !expired && exercised !== true && (
+              <>
+                <button
+                  className="btn btn-dark btn-sm"
+                  disabled={salePrice === undefined || exercised === undefined || shortSale}
+                  title={salePrice === undefined ? 'Decrypt the terms first' : undefined}
+                  onClick={() => salePrice !== undefined && void resale.buy(salePrice)}
+                >
+                  Buy ·{' '}
+                  {salePrice === undefined
+                    ? permit.hasPermit
+                      ? 'decrypting…'
+                      : 'decrypt first'
+                    : `${formatUnits6(salePrice)} cUSDC`}
+                </button>
+                {shortSale && (
+                  <span className="error small">
+                    You have {formatUnits6(balQuote.data)} cUSDC shielded and need {formatUnits6(salePrice)}.{' '}
+                    {shieldMore}
+                  </span>
+                )}
+              </>
+            )}
+            {sale === 'Listed' && saleOffered && exercised === true && (
+              <span className="error small">This option was already exercised. It is worth nothing.</span>
+            )}
+            {sale === 'Pending' && listing && (
+              <button
+                className="btn btn-dark btn-sm"
+                onClick={() => void (expired ? resale.refund() : resale.settle(listing))}
+              >
+                {expired ? 'Refund the buyer' : 'Finish the sale'}
+              </button>
+            )}
+            {live && (isHolder || isSeller) && (
+              <button
+                className="btn btn-outline btn-sm"
+                title="A calendar file with alerts one day and one hour before. It does not mention the terms."
+                onClick={() => downloadReminder(id, o.expiry)}
+              >
+                Remind me before it expires
+              </button>
             )}
             {(status === 'Settled' || status === 'Cancelled') &&
               isParty &&

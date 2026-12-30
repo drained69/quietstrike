@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { ADDR, HAS_DEMO, IS_DEPLOYED } from '../lib/deployment';
+import { ADDR, HAS_DEMO, IS_DEPLOYED, RESALE } from '../lib/deployment';
 import { GLOSSARY } from '../lib/explain';
 import { PRIVACY_ROWS } from './Privacy';
 
@@ -41,6 +41,7 @@ function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
 
 const CONTRACTS: [string, string | undefined, string][] = [
   ['ConfidentialOptions', ADDR.options, 'The protocol: escrow, sales, auctions, exercise, settlement'],
+  ['OptionResale', RESALE, 'Add-on for selling a held option before it expires'],
   ['DemoMaker', ADDR.demo, 'Testnet market maker for the one-wallet demo'],
   ['cBTC', ADDR.cBTC, 'Confidential test BTC (ERC-7984)'],
   ['cUSDC', ADDR.cUSDC, "Zama's official confidential test USDC (ERC-7984)"],
@@ -71,7 +72,8 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 it.
               </li>
               <li>
-                <b>No price oracle.</b> Exercising swaps the real tokens at the strike. Nothing depends on a price feed.
+                <b>No price oracle.</b> Exercising swaps the real tokens at the strike. The app shows a BTC price as a
+                guide, but no contract reads it.
               </li>
               <li>
                 <b>No operator.</b> The options contract has no owner, no pause and no upgrade path.
@@ -294,6 +296,71 @@ const GROUPS: { name: string; sections: Section[] }[] = [
         ),
       },
       {
+        id: 'profit',
+        title: 'Profit, loss and reminders',
+        body: (
+          <>
+            <p>
+              Once you can read an option&apos;s terms, its row in the option book shows what it is worth: the
+              break-even price, what exercising would make now, your profit or loss after what it cost, and the most you
+              can gain or lose.
+            </p>
+            <ul>
+              <li>
+                The BTC price is Chainlink&apos;s feed on BSC testnet. It is a guide only: test tokens have no market
+                price, and no contract reads it.
+              </li>
+              <li>The sums are done in your browser. Your strike and premium are not sent anywhere.</li>
+              <li>
+                <b>Remind me before it expires</b> saves a calendar file with alerts one day and one hour ahead. It
+                names the option&apos;s number, never its terms.
+              </li>
+              <li>
+                On its last day, an option that is worth something is counted on the <b>Option book</b> tab.
+                Unexercised, that value is lost at expiry.
+              </li>
+            </ul>
+          </>
+        ),
+      },
+      ...(RESALE
+        ? [
+            {
+              id: 'resale',
+              title: 'Sell before expiry',
+              body: (
+                <>
+                  <ol>
+                    <li>
+                      Open an option you hold and select <b>Sell this option before it expires</b>.
+                    </li>
+                    <li>Enter your price and a buyer&apos;s address. The price is encrypted.</li>
+                    <li>
+                      Confirm three transactions: set the price, put the option up for sale, invite the buyer. You can
+                      invite more buyers after that.
+                    </li>
+                    <li>The buyer pays, and the option and the money change hands together.</li>
+                  </ol>
+                  <ul>
+                    <li>
+                      You can take the option back until someone pays. While it is for sale you cannot exercise it.
+                    </li>
+                    <li>
+                      A payment is refused, and returned, if the amount is wrong or the option was already exercised.
+                    </li>
+                    <li>
+                      Invited buyers can read the price and terms for good. Whoever buys it can also read the original
+                      premium. You keep your own access to the terms.
+                    </li>
+                    <li>The writer of an option cannot buy it back.</li>
+                    <li>It is public that the option was for sale, and between which wallets. The price is not.</li>
+                  </ul>
+                </>
+              ),
+            },
+          ]
+        : []),
+      {
         id: 'wallet',
         title: 'Your confidential wallet',
         body: (
@@ -465,7 +532,10 @@ const GROUPS: { name: string; sections: Section[] }[] = [
             rows={[
               ['Option size', 'Above 0, up to 1,000,000 cBTC'],
               ['Strike', 'Above 0, up to 10,000,000 cUSDC per BTC'],
-              ['Expiry in the app', '1 hour, 1 day, 7 days or 30 days'],
+              [
+                'Expiry in the app',
+                '1 hour, 1 day, one of the next two weekly Fridays, or a month-end Friday (08:00 UTC)',
+              ],
               ['Bidding window in the app', '10 minutes, 1 hour or 1 day, ending before the option expires'],
               ['Bids', 'One per wallet per auction'],
               ['Exercise', 'In full only'],

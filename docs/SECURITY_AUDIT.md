@@ -62,6 +62,9 @@ settlement, Vickrey pricing) hold under every scenario reviewed, including ERC-7
 9. **Tests.** 38 end-to-end tests on the FHEVM mock, including the HCU budget of every entry point against BSC
    testnet's live caps.
 
+`OptionResale.sol` was added after this review and is **not covered by it**. It has 12 tests of its own. It holds sellers'
+options and buyers' payments, so review it before it holds anything of value.
+
 ## Findings
 
 ### L-01: Auction reserve could already be known to bidders (fixed)

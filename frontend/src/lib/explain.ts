@@ -201,6 +201,30 @@ export function nowLine(p: NowInput): { who: Who; text: string } {
   }
 }
 
+type SaleInput = { sale: string; isSeller: boolean; isBuyer: boolean; saleOffered: boolean; expired: boolean };
+
+/** The same for an option its holder is reselling. Undefined when it is not for sale. */
+export function saleLine(p: SaleInput): { who: Who; text: string } | undefined {
+  const involved = p.isSeller || p.isBuyer;
+  if (p.sale === 'Pending') {
+    if (p.expired)
+      return {
+        who: involved ? 'you' : 'anyone',
+        text: 'The option expired before the sale finished. Anyone can send the buyer their payment back.',
+      };
+    return {
+      who: involved ? 'you' : 'anyone',
+      text: 'A buyer paid. Finish the sale: the app checks a signed proof of the payment, then swaps the option and the money. A wrong payment was already returned.',
+    };
+  }
+  if (p.sale !== 'Listed' || p.expired) return undefined;
+  if (p.isSeller)
+    return { who: 'waiting', text: 'Up for sale to the wallets you invited. You can take it back until someone pays.' };
+  if (p.saleOffered)
+    return { who: 'you', text: 'Its holder is selling this to you. Pay the asking price and it becomes yours.' };
+  return { who: 'waiting', text: 'Its holder is selling it to wallets they chose.' };
+}
+
 /** Lifecycle step for the progress strip: 0 offered, 1 bought, 2 live, 3 closed. */
 export function lifecycleStep(status: string): number {
   return status === 'Pending' ? 1 : status === 'Active' ? 2 : status === 'Settled' || status === 'Cancelled' ? 3 : 0;
