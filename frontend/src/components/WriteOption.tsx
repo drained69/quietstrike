@@ -30,7 +30,7 @@ export function WriteOption() {
   // Until someone types a strike, suggest one about 10% out of the money, to the nearest 1,000.
   const [typedStrike, setStrike] = useState<string>();
   const strike =
-    typedStrike ?? (btc ? String(Math.round((Number(btc.price) / 1e9) * (isCall ? 1.1 : 0.9)) * 1_000) : '110000');
+    typedStrike ?? (btc ? String(Math.round((Number(btc.price) / 1e9) * (isCall ? 1.1 : 0.9)) * 1_000) : '55000');
   const [premium, setPremium] = useState('150');
   const [expiry, setExpiry] = useState('friday-0');
   const [taker, setTaker] = useState('');
@@ -101,7 +101,9 @@ export function WriteOption() {
       market =
         `BTC is about ${formatUnits6(btc.price, 0)} now, so this strike is ${gap} the market.` +
         (even === undefined ? '' : ` The buyer breaks even at ${formatUnits6(even, 0)}.`) +
-        ((isCall ? k < btc.price : k > btc.price) ? ' The buyer could exercise at a profit straight away.' : '');
+        ((isCall ? k < btc.price : k > btc.price)
+          ? ' Exercising would already pay off, before counting the premium.'
+          : '');
     } catch {
       /* an unfinished number: nothing to compare yet */
     }

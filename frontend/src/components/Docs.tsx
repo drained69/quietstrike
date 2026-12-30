@@ -112,6 +112,8 @@ const GROUPS: { name: string; sections: Section[] }[] = [
               </li>
               <li>
                 Select <b>Exercise</b> to do the swap, or leave it to expire.
+                {HAS_DEMO &&
+                  ' The demo strike is 100,000, so if BTC is below that, exercising loses money. With test tokens that is fine for practice.'}
               </li>
             </ol>
             <h3 className="docs-sub">What each setup step does</h3>
@@ -253,6 +255,7 @@ const GROUPS: { name: string; sections: Section[] }[] = [
             <ol>
               <li>
                 Open the auction in your book, enter an amount and select <b>Place sealed bid</b>. It is held in escrow.
+                A bid below the reserve comes straight back.
               </li>
               <li>
                 When the window ends, anyone can select <b>Close bidding &amp; reveal winner</b> and confirm two wallet
@@ -425,9 +428,10 @@ const GROUPS: { name: string; sections: Section[] }[] = [
             <Table head={['Value', 'On-chain form', 'Who can decrypt']} rows={PRIVACY_ROWS} />
             <h3 className="docs-sub">What stays public</h3>
             <p>
-              Wallet addresses, the token pair, expiry, stage and the time of each transaction. Read access is also
-              permanent once granted on an option: a former holder or an invited bidder can still read the terms they
-              were shown. Use a fresh address for each position if you need stronger separation.
+              Wallet addresses, including who is invited, the token pair, expiry, stage, the number of bids and the time
+              of each transaction. Read access is also permanent once granted on an option: a former holder, an invited
+              buyer or a bidder can still read the terms they were shown. Use a fresh address for each position if you
+              need stronger separation.
             </p>
           </>
         ),
@@ -508,11 +512,15 @@ const GROUPS: { name: string; sections: Section[] }[] = [
               <li>The contract only takes tokens from the wallet that sends the transaction.</li>
               <li>It records what actually arrived, never what was promised.</li>
               <li>Decryption results are checked on-chain, so a forged or reused proof is rejected.</li>
-              <li>There is no admin key that could freeze or move your funds.</li>
+              <li>Quietstrike&apos;s own contracts have no admin key that could freeze or move your funds.</li>
               <li>The app simulates a contract call first, so one that would fail tells you why before you pay gas.</li>
             </ul>
             <p>
-              An internal review found no Critical, High or Medium issues, and the four Low issues are fixed. Read the{' '}
+              The project&apos;s own review of the options contract found no Critical, High or Medium issues, and its
+              four Low issues are fixed.{' '}
+              {RESALE &&
+                'A later review of the resale contract accepted three Low trade-offs, such as an invited buyer holding up a sale by paying the wrong amount. '}
+              No independent auditor has checked the contracts. Read the{' '}
               <Ext href={file('docs/SECURITY_AUDIT.md')}>full review</Ext>, including the accepted trade-offs.
             </p>
           </>

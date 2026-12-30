@@ -110,7 +110,7 @@ function Portfolio({ hasPermit }: { hasPermit: boolean }) {
     <div className="portfolio">
       <div className="portfolio-head">
         <span className="mono small">Positions</span>
-        <span className="muted small">encrypted totals, only you can read them</span>
+        <span className="muted small">encrypted totals, for you and anyone you give access</span>
       </div>
       <div className="portfolio-grid">
         <div>

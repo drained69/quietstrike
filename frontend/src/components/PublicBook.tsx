@@ -31,7 +31,7 @@ export function PublicBook() {
         <div>
           <h2 className="mono-title">Latest options</h2>
           <p className="muted small">
-            Real options from the contract, as everyone else sees them. Only the people in a trade can read its numbers.
+            Real options from the contract, as everyone else sees them. Only the people in a trade can read the numbers.
           </p>
         </div>
       </div>

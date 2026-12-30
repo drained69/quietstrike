@@ -67,10 +67,9 @@ export function dealSentence(d: Deal): string {
         : d.paid
           ? `You paid ${usd(d.premium)} for`
           : `Pay ${usd(d.premium)} now for`;
-  const spent = d.role === 'bidder' ? 'what you paid' : 'the premium';
   return d.isCall
-    ? `${pay} the right to buy ${btc(d.size)} at ${k} cUSDC per BTC${total}, until ${until}. Worth using if BTC is above ${k}; otherwise let it expire and you only spent ${spent}.`
-    : `${pay} the right to sell ${btc(d.size)} at ${k} cUSDC per BTC${total}, until ${until}. It protects you if BTC falls below ${k}; otherwise let it expire and you only spent ${spent}.`;
+    ? `${pay} the right to buy ${btc(d.size)} at ${k} cUSDC per BTC${total}, until ${until}. Worth using if BTC is above ${k}; otherwise let it expire and you only lose what you paid.`
+    : `${pay} the right to sell ${btc(d.size)} at ${k} cUSDC per BTC${total}, until ${until}. It protects you if BTC falls below ${k}; otherwise let it expire and you only lose what you paid.`;
 }
 
 export type Who = 'you' | 'anyone' | 'waiting' | 'done';
@@ -100,7 +99,10 @@ export function nowLine(p: NowInput): { who: Who; text: string } {
   const w = p.role === 'writer';
   const until = formatExpiry(p.expiry);
   if (p.lostAuction)
-    return { who: 'you', text: 'The auction is over and another bid won. Withdraw your bid to get it back in full.' };
+    return {
+      who: 'you',
+      text: 'The auction is over and your bid did not win. Withdraw it to get back everything still in escrow.',
+    };
   switch (p.status) {
     case 'Open':
       if (p.expired)

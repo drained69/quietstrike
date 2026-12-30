@@ -4,7 +4,7 @@ import { RESALE } from '../lib/deployment';
 const STEPS = [
   {
     title: 'Write',
-    body: 'Pick a call or a put, the size, strike, premium and expiry. Your browser encrypts all of it before it leaves the page, and your collateral is locked in the contract.',
+    body: 'Pick a call or a put, the size, strike, premium and expiry. Your browser encrypts everything except the expiry before it leaves the page, and your collateral is locked in the contract.',
     tech: 'One input proof for an ebool and three euint64s. FHE.mulDiv computes the notional on ciphertexts; both tokens are pulled, one as an encrypted zero, so nobody can tell which side you wrote.',
   },
   {
