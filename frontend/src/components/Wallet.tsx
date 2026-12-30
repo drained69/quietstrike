@@ -54,7 +54,7 @@ export function Wallet() {
               className="btn btn-outline btn-sm"
               title="Hide your balances: removes this browser's decryption key"
               disabled={permit.isLocking}
-              onClick={() => permit.lock()}
+              onClick={() => void permit.lock().catch(() => {})}
             >
               Lock
             </button>
@@ -175,7 +175,6 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
         })
     ).catch(() => {});
 
-  /** An unshield is two transactions with a public decryption in between; finish one that was interrupted. */
   /** Zama's own service may finish the unshield before we do. The tokens are delivered either way: not an error. */
   const orDelivered = async (step: Promise<unknown>) => {
     try {
@@ -185,6 +184,7 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
     }
   };
 
+  /** An unshield is two transactions with a public decryption in between; finish one that was interrupted. */
   const doResume = () =>
     tx
       .run(
@@ -339,8 +339,8 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
           </button>
         )}
         {isOperator.data ? (
-          <span className="tag" title="The desk can pull this token as collateral when you write an option">
-            desk approved ✓
+          <span className="tag" title="The options contract can move this token as collateral when you write an option">
+            trading approved ✓
           </span>
         ) : (
           <button
@@ -348,7 +348,7 @@ function TokenRow({ token, hasPermit }: { token: (typeof TOKENS)[number]; hasPer
             onClick={approve}
             title="Needed on both tokens to write and to exercise: every option moves cBTC and cUSDC (one leg is an encrypted zero) so a call and a put look the same. Buying needs no approval."
           >
-            Approve desk
+            Approve trading
           </button>
         )}
       </fieldset>

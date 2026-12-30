@@ -155,11 +155,14 @@ export function Header({ page }: { page: 'home' | 'app' | 'docs' }) {
       <div className="header-inner">
         <Logo />
         <nav className="nav">
+          <a href="/#features" {...out}>
+            Features
+          </a>
           <a href="/#how" {...out}>
             How it works
           </a>
           <a href="/#privacy" {...out}>
-            Privacy model
+            Privacy
           </a>
           <a href="/docs" className={page === 'docs' ? 'nav-docs on' : 'nav-docs'} {...out}>
             Docs

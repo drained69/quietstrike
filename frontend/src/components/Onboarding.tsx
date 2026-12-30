@@ -12,6 +12,7 @@ import {
   HAS_DEMO,
   MINT_ABI,
   OPTIONS_ABI,
+  RESALE,
 } from '../lib/deployment';
 import { readUntil } from '../lib/poll';
 import { useDeskApproval } from '../lib/useDeskApproval';
@@ -192,7 +193,7 @@ export function Onboarding({ compact, waiting }: { compact: boolean; waiting: nu
     },
     {
       done: desk.approved,
-      title: 'Approve the desk',
+      title: 'Approve trading',
       body: 'Lets the contract escrow collateral and settle swaps. Needed on both tokens.',
     },
   ];
@@ -284,7 +285,9 @@ export function Onboarding({ compact, waiting }: { compact: boolean; waiting: nu
           <a className="path" href="#book">
             <strong>Manage positions →</strong>
             <span className="small">
-              Each row in the book flags what it needs from you: buy, bid, confirm, exercise, settle, or withdraw a bid.
+              {RESALE
+                ? 'Follow your profit, exercise, or sell before expiry. Each row says what it needs from you.'
+                : 'Follow your profit and exercise in time. Each row says what it needs from you.'}
             </span>
           </a>
         </div>

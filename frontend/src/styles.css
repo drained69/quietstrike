@@ -1,14 +1,14 @@
 :root {
   --ink: #0b0d10;
   --ink-2: rgba(11, 13, 16, 0.72);
-  --muted: rgba(11, 13, 16, 0.56);
+  --muted: rgba(11, 13, 16, 0.64);
   --faint: rgba(11, 13, 16, 0.05);
   --line: rgba(11, 13, 16, 0.09);
   --line-2: rgba(11, 13, 16, 0.16);
   --bg: #fff;
   --amber-bg: #fdf1e4;
   --amber: #9a5512;
-  --green: #1f9d55;
+  --green: #177a42;
   --red: #c0362c;
   --sans: 'Geist Variable', 'Geist', system-ui, sans-serif;
   --mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace;
@@ -337,7 +337,7 @@ main {
   letter-spacing: -0.02em;
   margin: 0;
   padding: 0 8px;
-  color: rgba(11, 13, 16, 0.42);
+  color: rgba(11, 13, 16, 0.52);
   cursor: pointer;
   transition:
     background 0.2s,
@@ -1603,7 +1603,7 @@ a.path:hover {
   line-height: 1.25;
   color: var(--ink);
 }
-.docs-body h4 {
+.docs-body h3.docs-sub {
   margin: 24px 0 8px;
   font-size: 16px;
   font-weight: 600;
@@ -2149,4 +2149,241 @@ a.path:hover {
 .last-call {
   display: block;
   color: var(--amber);
+}
+
+/* ---------- landing: the same option, twice ---------- */
+.preview {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 16px;
+  max-width: 980px;
+  margin: 64px auto 0;
+  text-align: left;
+}
+.preview-card {
+  padding: 24px;
+  border-radius: 14px;
+  background: var(--faint);
+}
+.preview-yours {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.preview dl {
+  margin: 0;
+}
+.preview dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+.preview dt {
+  color: var(--ink-2);
+}
+.preview dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.preview .payoff-chart {
+  margin-top: 18px;
+}
+
+/* ---------- landing: features ---------- */
+#features {
+  scroll-margin-top: 40px;
+}
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0 40px;
+  margin-top: 36px;
+}
+.feature {
+  display: flex;
+  flex-direction: column;
+  padding: 22px 0 28px;
+  border-top: 1px solid var(--line-2);
+}
+.feature h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.feature p {
+  margin: 0 0 14px;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.feature-more {
+  margin-top: auto;
+  font-size: 14px;
+  color: var(--muted);
+}
+.feature:hover .feature-more {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+/* How it works: the step names are buttons. */
+.how-step h3 button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+
+/* ---------- landing: private and public ---------- */
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.side {
+  padding: 24px;
+  border-radius: 14px;
+  background: var(--faint);
+}
+.side-private {
+  background: var(--ink);
+  color: #fff;
+}
+.side h3 {
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.side ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.side li {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+.side-private li {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.tech-table {
+  margin-top: 24px;
+}
+.tech-table summary {
+  cursor: pointer;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.tech-table summary:hover {
+  color: var(--ink);
+}
+.tech-table .table {
+  margin-top: 18px;
+}
+
+/* ---------- app: price and profit at a glance ---------- */
+.ticker {
+  margin-left: auto;
+  align-self: center;
+  flex: none;
+  padding-left: 16px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.ticker b {
+  color: var(--ink);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.row-net {
+  display: block;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.phone-only {
+  display: none;
+}
+
+/* Read out by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Keyboard users always see where they are. */
+:is(a, button, summary):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .features {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .hero {
+    padding-top: 64px;
+  }
+  .lede {
+    font-size: 18px;
+  }
+  .preview,
+  .features,
+  .sides {
+    grid-template-columns: 1fr;
+  }
+  .preview {
+    margin-top: 48px;
+  }
+  .how-step h3 {
+    font-size: 28px;
+  }
+  .ticker {
+    display: none;
+  }
+  .phone-only {
+    display: inline;
+  }
+  /* Expiry and profit get a second line in each row: a trader needs both. */
+  .book-row > .book-cols > :nth-child(6) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    grid-row: 2;
+    grid-column: 3 / -1;
+    color: var(--muted);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

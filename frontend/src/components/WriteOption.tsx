@@ -301,8 +301,8 @@ export function WriteOption() {
       {formError && <p className="error small">{formError}</p>}
       {desk.missing && (
         <p className="muted small">
-          Your wallet will first ask you to approve the desk on cBTC and cUSDC. Every option moves both tokens, one of
-          them as an encrypted zero, so a call and a put look identical.
+          Your wallet will first ask you to let the options contract move your cBTC and cUSDC. Every option moves both
+          tokens, one of them as an encrypted zero, so a call and a put look identical.
         </p>
       )}
       <TxStatus state={tx.state} />

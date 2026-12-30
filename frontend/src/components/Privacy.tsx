@@ -1,3 +1,5 @@
+import { RESALE } from '../lib/deployment';
+
 export const PRIVACY_ROWS: [string, string, string][] = [
   [
     'Strike, size, premium',
@@ -17,6 +19,15 @@ export const PRIVACY_ROWS: [string, string, string][] = [
     'Encrypted; best and second-best kept with FHE.max / FHE.select, leader as an eaddress',
     'Each bidder their own bid; clearing price: writer and winner. Only the winner address is decrypted',
   ],
+  ...(RESALE
+    ? ([
+        [
+          'Resale price',
+          'Encrypted (euint64). One public bit says whether the sale went through',
+          'Seller and the buyers they invite',
+        ],
+      ] as [string, string, string][])
+    : []),
   ['Terms after expiry', 'Publicly decryptable only if writer and holder both agree', 'Everyone, with a KMS proof'],
   [
     'Offer funded?',
@@ -37,30 +48,65 @@ export const PRIVACY_ROWS: [string, string, string][] = [
   ['Addresses, pair, expiry, stage', 'Public metadata', 'Everyone'],
 ];
 
+const PRIVATE = [
+  'Whether it is a call or a put',
+  'Size, strike and premium',
+  'Collateral, and what exercising costs',
+  'Whether it was exercised',
+  'Every bid, even from other bidders, and the auction’s minimum',
+  ...(RESALE ? ['The price an option is resold for'] : []),
+];
+const PUBLIC = [
+  'Wallet addresses, including an auction’s winner',
+  'The token pair and the expiry date',
+  'The stage of each trade, and when it happened',
+  'Yes or no: is the collateral there, and did the buyer pay',
+];
+
 export function Privacy() {
   return (
     <section className="section" id="privacy">
-      <span className="chip">Privacy model</span>
-      <h2 className="h2">What stays encrypted, and who can decrypt it.</h2>
+      <span className="chip">Privacy</span>
+      <h2 className="h2">What stays private, and what doesn’t.</h2>
       <p className="lede left">
-        Public option books leak strategy: anyone can see a fund's hedges and push the price toward a visible strike.
-        Here, the economic terms never appear in plaintext on-chain. Access is granted per address with Zama's ACL, and
-        users decrypt with a signed permit through the relayer.
+        On a public option book, anyone can see a fund's hedges and push the price toward a visible strike. Here the
+        terms stay encrypted. Only the people in a trade, and those they bring in, can read them.
       </p>
-      <div className="table">
-        <div className="tr th">
-          <div>Value</div>
-          <div>On-chain form</div>
-          <div>Who can decrypt</div>
+      <div className="sides">
+        <div className="side side-private">
+          <h3>Only the people in the trade</h3>
+          <ul>
+            {PRIVATE.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
         </div>
-        {PRIVACY_ROWS.map(([a, b, c]) => (
-          <div className="tr" key={a}>
-            <div>{a}</div>
-            <div className="mono">{b}</div>
-            <div>{c}</div>
-          </div>
-        ))}
+        <div className="side">
+          <h3>Everyone</h3>
+          <ul>
+            {PUBLIC.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </div>
       </div>
+      <details className="tech-table">
+        <summary>See every value, how it is stored and who can decrypt it</summary>
+        <div className="table">
+          <div className="tr th">
+            <div>Value</div>
+            <div>On-chain form</div>
+            <div>Who can decrypt</div>
+          </div>
+          {PRIVACY_ROWS.map(([a, b, c]) => (
+            <div className="tr" key={a}>
+              <div>{a}</div>
+              <div className="mono">{b}</div>
+              <div>{c}</div>
+            </div>
+          ))}
+        </div>
+      </details>
       <h3 className="pq-title">Private later, not just today.</h3>
       <p className="lede left">
         Anyone can copy on-chain data now and try to decrypt it years from now with a quantum computer. Quietstrike's

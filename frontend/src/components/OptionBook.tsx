@@ -219,7 +219,9 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
       ? `Settle ${settleNow.length} of ${settleable.length} expired`
       : `Settle ${settleable.length} expired`;
 
-  const failed = (count.isError && !count.data) || (reads.isError && !reads.data);
+  // The node can drop single reads inside a request that succeeds. An option that did not load is not an empty book.
+  const missing = loadedIds.filter((_, i) => !reads.data?.[i * READS]?.result).length;
+  const failed = (count.isError && !count.data) || (reads.isError && !reads.data) || (loaded > 0 && missing === loaded);
   const loading = !failed && (count.data === undefined || (n > 0 && !reads.data));
 
   return (
@@ -315,6 +317,14 @@ export function OptionBook({ onNeeds }: { onNeeds: OnNeeds }) {
           </button>
         </div>
       )}
+      {!failed && missing > 0 && (
+        <p className="book-empty muted small">
+          {missing} option{missing === 1 ? '' : 's'} couldn't be loaded.{' '}
+          <button className="btn-link" onClick={() => void reads.refetch()}>
+            Try again
+          </button>
+        </p>
+      )}
       <TxStatus state={settleTx.state} />
     </div>
   );
@@ -354,6 +364,7 @@ function OptionRow({
   const desk = useDeskApproval(tx);
   const [open, setOpen] = useState(startOpen);
   const [reveal, setReveal] = useState(false);
+  const [revealError, setRevealError] = useState<unknown>();
   const [shareTo, setShareTo] = useState('');
   const [bidAmount, setBidAmount] = useState('');
   const [windowSecs, setWindowSecs] = useState(WINDOWS[1].secs);
@@ -458,8 +469,15 @@ function OptionRow({
     if (permit.hasPermit && canSeeTerms && !reveal) setReveal(true);
   }, [permit.hasPermit, canSeeTerms, reveal]);
 
+  /** On a button that needs the terms while they are not readable yet. */
+  const unlocking = clear.error && !clear.isFetching && !termsBehind ? 'terms not decrypted' : 'decrypting…';
   const doReveal = async () => {
-    if (!permit.hasPermit) await permit.grant();
+    setRevealError(undefined);
+    try {
+      if (!permit.hasPermit) await permit.grant();
+    } catch (e) {
+      return setRevealError(e);
+    }
     setReveal(true);
     setOpen(true);
   };
@@ -656,6 +674,19 @@ function OptionRow({
   /** What exercising would make right now. */
   const worth = terms && btc ? exerciseValue(terms, btc.price) : undefined;
   const live = status === 'Active' && !expired && exercised !== true;
+  /** Profit or loss if it were exercised now, for the wallet that holds, sells or wrote it. */
+  const net =
+    live && worth !== undefined && cost !== undefined && (isWriter || isHolder || isSeller)
+      ? isWriter
+        ? cost - worth
+        : worth - cost
+      : undefined;
+  const netTag = net !== undefined && (
+    <span className={`row-net ${net < 0n ? 'error' : 'ok-text'}`} title="Profit or loss if exercised now, before gas">
+      {net < 0n ? '−' : '+'}
+      {formatUnits6(net < 0n ? -net : net, 2)} now
+    </span>
+  );
   const lastCall = live && (isHolder || isSeller) && Number(o.expiry) - now < LAST_CALL;
   const losing = lastCall && worth !== undefined && worth > 0n;
   const urgent = losing || (!!nextAction && URGENT.includes(nextAction));
@@ -782,8 +813,10 @@ function OptionRow({
           ) : (
             <span className="muted">sealed bids</span>
           )}
+          {netTag}
         </div>
         <div className="small">
+          <span className="phone-only">{netTag}</span>
           {formatExpiry(o.expiry)}
           {expired && <span className="muted"> · expired</span>}
           {lastCall && <span className="last-call">expires within a day</span>}
@@ -960,18 +993,29 @@ function OptionRow({
             </div>
           )}
           <fieldset className="detail-actions" disabled={busy} hidden={!!asking}>
-            {canSeeTerms && !reveal && (
+            {canSeeTerms && (!reveal || !permit.hasPermit) && (
               <button className="btn btn-outline btn-sm" onClick={doReveal} disabled={permit.isGranting}>
-                Decrypt terms
+                {permit.isGranting ? 'Sign in your wallet…' : 'Decrypt terms'}
               </button>
             )}
+            {!!revealError && !permit.hasPermit && <span className="error small">{errorMessage(revealError)}</span>}
             {termsBehind ? (
               <span className="muted small">
                 Zama's test network is running behind, so the terms can't be read yet. Still trying; they appear here by
                 themselves.
               </span>
             ) : (
-              clear.error && <span className="error small">{errorMessage(clear.error)}</span>
+              // Without a permit nothing was tried for this wallet: an error here is left over from before a switch.
+              reveal &&
+              permit.hasPermit &&
+              clear.error && (
+                <span className="small">
+                  <span className="error">{errorMessage(clear.error)}</span>{' '}
+                  <button className="btn-link" disabled={clear.isFetching} onClick={() => void clear.refetch()}>
+                    {clear.isFetching ? 'Trying…' : 'Try again'}
+                  </button>
+                </span>
+              )
             )}
 
             {selling && (
@@ -1139,7 +1183,7 @@ function OptionRow({
                 Buy ·{' '}
                 {premium === undefined
                   ? permit.hasPermit
-                    ? 'decrypting…'
+                    ? unlocking
                     : 'decrypt first'
                   : `${formatUnits6(premium)} cUSDC`}
               </button>
@@ -1166,7 +1210,7 @@ function OptionRow({
                   Exercise ·{' '}
                   {exerciseCost === undefined
                     ? permit.hasPermit
-                      ? 'decrypting…'
+                      ? unlocking
                       : 'decrypt first'
                     : `${isCall ? 'pay' : 'deliver'} ${formatUnits6(exerciseCost)} ${payUnit}`}
                 </button>
@@ -1234,7 +1278,7 @@ function OptionRow({
                   Buy ·{' '}
                   {salePrice === undefined
                     ? permit.hasPermit
-                      ? 'decrypting…'
+                      ? unlocking
                       : 'decrypt first'
                     : `${formatUnits6(salePrice)} cUSDC`}
                 </button>

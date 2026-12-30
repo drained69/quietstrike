@@ -21,8 +21,8 @@ export function useDeskApproval(tx: ReturnType<typeof useTx>) {
     const terms = () => ({ operator: ADDR.options, until: Math.floor(Date.now() / 1000) + DAYS_30 });
     const [b, u] = await Promise.all([btc.refetch(), usdc.refetch()]); // live: an approval can lapse or be revoked
     if (b.data && u.data) return;
-    if (!b.data) await tx.run('Approve the desk on cBTC', () => setBtc.mutateAsync(terms()), { refresh: true });
-    if (!u.data) await tx.run('Approve the desk on cUSDC', () => setUsdc.mutateAsync(terms()), { refresh: true });
+    if (!b.data) await tx.run('Approve trading in cBTC', () => setBtc.mutateAsync(terms()), { refresh: true });
+    if (!u.data) await tx.run('Approve trading in cUSDC', () => setUsdc.mutateAsync(terms()), { refresh: true });
     // Whatever comes next moves both tokens, so wait until the RPC node has seen the approvals.
     await readUntil(
       async () => (await btc.refetch()).data === true && (await usdc.refetch()).data === true,

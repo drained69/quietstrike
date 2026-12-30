@@ -69,7 +69,7 @@ expiry date, but none of these figures, nor that the option was a call.
   the browser. The BTC price is Chainlink's testnet feed, for display only; no contract reads it.
 - **Expiry reminders.** A calendar file that names no terms, and a last-day warning when an option is worth exercising.
 - **Weekly expiries.** Shared Friday 08:00 UTC dates, so an option does not stand out by its public expiry.
-- **Private resale (built and tested, not deployed yet).** `OptionResale` lets a holder sell before expiry at an encrypted
+- **Private resale.** `OptionResale` lets a holder sell before expiry at an encrypted
   price, swapping the option and the payment together. It is an add-on: `ConfidentialOptions` does not change.
 - **Three ways to sell.** Name a buyer, share terms privately with chosen market makers (RFQ), or run a sealed-bid auction.
 - **Sealed-bid Vickrey auctions.** Bids and the reserve are never revealed. The winner pays the second-highest bid, never
@@ -295,13 +295,14 @@ deliberately left out and why, is in [docs/ZAMA_INTEGRATION.md](docs/ZAMA_INTEGR
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | ConfidentialOptions                      | [`0xb07186381BE80Efda7B25022f428079c9913Ce9a`](https://testnet.bscscan.com/address/0xb07186381BE80Efda7B25022f428079c9913Ce9a#code) |
 | DemoMaker (demo counterparty)            | [`0x23f3BDE4727cC8d6c517fC9b2370A1aB3E27acB7`](https://testnet.bscscan.com/address/0x23f3BDE4727cC8d6c517fC9b2370A1aB3E27acB7#code) |
+| OptionResale (resale add-on)             | [`0xdc08B081c411A9A7bB93AF266f6814F2199995f2`](https://testnet.bscscan.com/address/0xdc08B081c411A9A7bB93AF266f6814F2199995f2#code) |
 | cBTC (ERC-7984 wrapper, observer access) | [`0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b`](https://testnet.bscscan.com/address/0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b)      |
 | cUSDC (Zama's official cUSDCMock)        | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78)      |
 | mBTC (faucet ERC-20)                     | [`0x6cD2C356fb51ACAc258652E379794F654631e74C`](https://testnet.bscscan.com/address/0x6cD2C356fb51ACAc258652E379794F654631e74C)      |
 | USDCMock (Zama's, open mint)             | [`0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC`](https://testnet.bscscan.com/address/0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC)      |
 
-All four Quietstrike contracts are source-verified as exact matches on Sourcify. ConfidentialOptions and DemoMaker are also
-verified on BscScan (links above); see Sourcify for [cBTC](https://sourcify.dev/server/repo-ui/97/0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b)
+ConfidentialOptions, DemoMaker and OptionResale are source-verified on BscScan (links above). ConfidentialOptions, DemoMaker,
+cBTC and mBTC are also exact matches on Sourcify; see Sourcify for [cBTC](https://sourcify.dev/server/repo-ui/97/0xe750e811ccE4de68DEe2aC483EE7cAc8ED76875b)
 and [mBTC](https://sourcify.dev/server/repo-ui/97/0x6cD2C356fb51ACAc258652E379794F654631e74C).
 
 ## Try the live demo

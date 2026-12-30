@@ -12,6 +12,8 @@ import {
 import { useAccount } from 'wagmi';
 import { APP_CHAIN } from '../lib/config';
 import { DECRYPT_CONTRACTS, IS_DEPLOYED, HAS_DEMO } from '../lib/deployment';
+import { formatUnits6 } from '../lib/format';
+import { useBtcPrice } from '../lib/useBtcPrice';
 import { useEncryptionKey } from '../lib/useEncryptionKey';
 import { AccessPanel } from './AccessPanel';
 import { ConnectButton } from './Header';
@@ -74,6 +76,16 @@ function useTab() {
   return TABS.find(([id]) => id === hash)?.[0] ?? 'start';
 }
 
+function Ticker() {
+  const btc = useBtcPrice();
+  if (!btc) return null;
+  return (
+    <span className="ticker" title="Chainlink's BTC price on BSC testnet. A guide only: no contract here reads it.">
+      BTC <b>{formatUnits6(btc.price, 0)}</b>
+    </span>
+  );
+}
+
 function Tabs() {
   const tab = useTab();
   useEffect(() => {
@@ -93,6 +105,7 @@ function Tabs() {
   // Every panel stays mounted: switching tabs never loses typed values or a running transaction.
   return (
     <>
+      <h1 className="sr-only">Quietstrike app</h1>
       <nav className="tabs" aria-label="App sections">
         {TABS.map(([id, label]) => (
           <a key={id} href={`#${id}`} className={id === tab ? 'on' : ''} aria-current={id === tab ? 'page' : undefined}>
@@ -104,6 +117,7 @@ function Tabs() {
             )}
           </a>
         ))}
+        <Ticker />
       </nav>
       <div data-tab="start">
         <Onboarding compact={tab !== 'start'} waiting={needs.size} />

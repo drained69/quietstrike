@@ -62,8 +62,39 @@ settlement, Vickrey pricing) hold under every scenario reviewed, including ERC-7
 9. **Tests.** 38 end-to-end tests on the FHEVM mock, including the HCU budget of every entry point against BSC
    testnet's live caps.
 
-`OptionResale.sol` was added after this review and is **not covered by it**. It has 12 tests of its own. It holds sellers'
-options and buyers' payments, so review it before it holds anything of value.
+`OptionResale.sol` was added after this review and reviewed separately: see [Resale review](#resale-review).
+
+## Resale review
+
+`contracts/contracts/OptionResale.sol`, reviewed line by line by the project on 30 December 2026, with the 12 tests in
+`contracts/test/OptionResale.ts`. No Critical, High or Medium issues were found. Like the rest of this document, it is
+not an independent audit.
+
+**What holds.** The option and the money leave in one transaction (`settleSale`), or neither does. The KMS proof is checked
+against the stored handle. A payment only counts if it equals the price _and_ the option is unexercised, both checked on
+ciphertexts. While an option is deposited its holder is the contract, so nobody can overwrite a live listing. Invitations
+belong to one listing round. A payment still pending at expiry is refunded without any decryption.
+
+| ID   | Topic                                        | Severity | Status and reasoning                                                                                                                                                                                                                                                                                                                                                                                |
+| ---- | -------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R-01 | An option sent without listing it first      | Low      | Acknowledged. The options contract has no transfer callback, so an option sent straight here has no seller on record. If an earlier holder left an unfinished listing, that person could withdraw it. The app always lists first, checks the listing on-chain before moving the option, and refuses this address in "Give this option to another wallet". Direct contract callers must do the same. |
+| R-02 | An invited buyer can hold up a sale          | Low      | Acknowledged. A wrong payment puts the sale in `Pending` until anyone settles it with a KMS proof, and the seller cannot withdraw meanwhile. Close to expiry, or if the KMS is down, the seller could miss the chance to exercise. Only wallets the seller invited can do it.                                                                                                                       |
+| R-03 | A valid sale nobody settles before expiry    | Low      | Acknowledged. The buyer is refunded and the option expires, so the seller loses its value. Anyone can settle, the seller included, and the app does so right after payment.                                                                                                                                                                                                                         |
+| R-04 | Access given to an invited buyer is for good | —        | Platform limit. Zama's ACL has no revoke for `FHE.allow`. The app says so before every invitation.                                                                                                                                                                                                                                                                                                  |
+
+## Interface review
+
+The app was reviewed on the same day, with automated accessibility checks (axe-core) on every page.
+
+| ID   | Title                                                                    | Status |
+| ---- | ------------------------------------------------------------------------ | ------ |
+| U-01 | The site could be framed by another page (clickjacking)                  | Fixed  |
+| U-02 | Options that failed to load were shown as an empty book                  | Fixed  |
+| U-03 | A failed decryption left "decrypting…" on screen with no way to retry    | Fixed  |
+| U-04 | Declining the decryption signature in the book gave no feedback          | Fixed  |
+| U-05 | After a wallet switch, a row could show the previous attempt's error     | Fixed  |
+| U-06 | An unexpected error left a blank page                                    | Fixed  |
+| U-07 | Low text contrast, missing page heading, steps not reachable by keyboard | Fixed  |
 
 ## Findings
 

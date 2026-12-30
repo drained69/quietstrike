@@ -1,15 +1,16 @@
 import { buildModule } from '@nomicfoundation/hardhat-ignition/modules';
 
-import QuietstrikeBscV2 from './QuietstrikeBscV2.js';
+/** The live ConfidentialOptions (ignition/deployments/bsc-v2). */
+export const V2_OPTIONS = '0xb07186381BE80Efda7B25022f428079c9913Ce9a';
 
 /**
- * Adds private resale to the live BSC testnet market. It reuses the ConfidentialOptions already deployed under the
- * deployment id `bsc-v2`, so nothing that is live changes and only OptionResale is deployed.
+ * Adds private resale to the live BSC testnet market. It points at the ConfidentialOptions that is already deployed and
+ * keeps its own deployment record, so nothing live changes and any wallet can deploy it (OptionResale has no owner).
  *
- * Deploy with: npm run deploy:bsc:resale
+ * Deploy with: npm run deploy:bsc:resale   (deployment id `bsc-v2-resale`)
  */
 export default buildModule('OptionResaleBsc', (m) => {
-  const { options } = m.useModule(QuietstrikeBscV2);
+  const options = m.contractAt('ConfidentialOptions', V2_OPTIONS);
   const resale = m.contract('OptionResale', [options]);
   return { resale };
 });

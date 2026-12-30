@@ -74,12 +74,12 @@ Legend: **Used** = shipped and tested. **N/A** = reviewed and deliberately not u
 |---|---|---|
 | `ZamaProvider`, `createConfig` (wagmi), `web()` relayer, `bscTestnet` preset | Used | `lib/config.ts` |
 | `useEncrypt` | Used | Write an option (3 values, one proof) |
-| `useGrantPermit`, `useHasPermit`, `useRevokePermits` | Used | One signature for the desk and both tokens; "Lock" wipes keys |
+| `useGrantPermit`, `useHasPermit`, `useRevokePermits` | Used | One signature for all contracts; "Lock" wipes keys |
 | `useDecryptValues` | Used | Option type (ebool), terms, both collateral legs, exercised flag, portfolio totals |
 | `useDecryptPublicValues` | Used | Offer funded bit; purchase bit + proof; auction winner; disclosed terms |
 | `useConfidentialBalance` | Used | Wallet |
 | `useShield`, `useUnshield`, `usePendingUnshield`, `useResumeUnshield` | Used | Wallet, including recovery of an interrupted unshield |
-| `useConfidentialSetOperator`, `useConfidentialIsOperator` | Used | Approve the desk for writing |
+| `useConfidentialSetOperator`, `useConfidentialIsOperator` | Used | Approve trading before writing |
 | `useConfidentialTransferAndCall` | Used | Buy or place a sealed bid in one transaction |
 | `useDelegateDecryption`, `useDelegationStatus`, `useRevokeDelegation`, `useDelegatedDecryptValues` | Used | Delegate view access; delegate's read-only view of another wallet's book |
 | `useIsConfidentialTokenValid` / registry reads | Used | Registry badge on tokens |

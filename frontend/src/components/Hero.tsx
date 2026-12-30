@@ -1,3 +1,5 @@
+import { Preview } from './Preview';
+
 export function Hero() {
   return (
     <section className="hero" id="top">
@@ -8,9 +10,8 @@ export function Hero() {
         settled without an oracle.
       </h1>
       <p className="lede">
-        Write covered calls and cash-secured puts on BNB Chain. Size, strike, premium, even whether it is a call or a
-        put: all encrypted with Zama FHE. Only you and your counterparty can read the terms, and settlement is a
-        physical swap that either fully happens or fully refunds.
+        Trade covered calls and cash-secured puts on BNB Chain without showing anyone your size, strike or premium. The
+        terms stay encrypted on-chain with Zama FHE, and only the people in the trade can read them.
       </p>
       <div className="hero-cta">
         <a className="btn btn-dark btn-lg" href="/app">
@@ -28,18 +29,22 @@ export function Hero() {
         <span className="dot dot-amber" /> Encrypted with Zama FHE <span className="sep" /> BSC testnet
       </div>
 
+      <Preview />
+
       <div className="stats">
         <div>
-          <strong>0</strong>
-          <span>price oracles. Exercise is a physical swap, so nothing needs a price feed.</span>
-        </div>
-        <div>
           <strong>7</strong>
-          <span>encrypted fields per option: call/put, size, strike, premium, notional, collateral, exercised</span>
+          <span>
+            encrypted fields per option: type, size, strike, premium, exercise cost, collateral, exercised or not
+          </span>
         </div>
         <div>
-          <strong>2 bits</strong>
-          <span>ever made public per option: is the collateral funded, and did a purchase go through</span>
+          <strong>0</strong>
+          <span>price oracles in settlement. Exercising swaps the real tokens, or refunds everything.</span>
+        </div>
+        <div>
+          <strong>0</strong>
+          <span>admin keys on the options contract. No owner, no pause, no upgrades.</span>
         </div>
       </div>
     </section>

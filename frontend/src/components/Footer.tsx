@@ -1,4 +1,4 @@
-import { ADDR, IS_DEPLOYED } from '../lib/deployment';
+import { ADDR, IS_DEPLOYED, RESALE } from '../lib/deployment';
 import { Logo } from './Header';
 
 export function Footer() {
@@ -8,7 +8,9 @@ export function Footer() {
       <div className="footer-inner">
         <div>
           <Logo />
-          <p className="muted small">Built for the BNB Privacy Hackathon on the Zama Protocol.</p>
+          <p className="muted small">
+            Built for the BNB Privacy Hackathon on the Zama Protocol. Runs on BSC testnet with test tokens.
+          </p>
         </div>
         <div className="footer-links small">
           <a href="/app">App</a>
@@ -22,6 +24,11 @@ export function Footer() {
             <a href={scan(ADDR.options)} target="_blank" rel="noreferrer">
               ConfidentialOptions ↗
             </a>
+            {RESALE && (
+              <a href={scan(RESALE)} target="_blank" rel="noreferrer">
+                OptionResale ↗
+              </a>
+            )}
             <a href={scan(ADDR.cBTC)} target="_blank" rel="noreferrer">
               cBTC ↗
             </a>

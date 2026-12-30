@@ -71,6 +71,9 @@ instead of redeploying.
 The repo already records a finished deployment there, so running it again deploys nothing new. For your own copy,
 add `-- --reset`: `npm run deploy:bsc -- --reset`. This replaces the recorded addresses.
 
+**Private resale** is a separate add-on with its own record (`ignition/deployments/bsc-v2-resale/`). It points at the live
+`ConfidentialOptions`, and any wallet can deploy it: `npm run deploy:bsc:resale`, then `npm run verify:bsc:resale`.
+
 To deploy everything from scratch instead (new mBTC and cBTC too, no DemoMaker), run `npm run deploy:bsc:fresh -- --reset`, then
 `node scripts/export-frontend.mjs 97` (it reads `ignition/deployments/chain-97/`).
 

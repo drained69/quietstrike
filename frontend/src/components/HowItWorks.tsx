@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RESALE } from '../lib/deployment';
 
 const STEPS = [
   {
@@ -12,8 +13,8 @@ const STEPS = [
     tech: 'Access is granted per address with the ACL. Bids are kept with FHE.max / FHE.select and the winner pays the second price. The yes/no is a public decryption verified on-chain with KMS signatures.',
   },
   {
-    title: 'Exercise or expire',
-    body: 'Before expiry the holder can do the swap at the strike in one click. If they never do, the writer gets the collateral back. Outsiders cannot even tell whether a swap happened.',
+    title: RESALE ? 'Exercise or sell on' : 'Exercise or expire',
+    body: `Before expiry the holder can do the swap at the strike in one click${RESALE ? ', or sell the option to someone else' : ''}. If it is never exercised, the writer gets the collateral back. Outsiders cannot even tell whether a swap happened.`,
     tech: 'FHE.select pays the writer, delivers the collateral, or refunds everything, moving both tokens every time. Anyone can settle expired options in batches.',
   },
 ];
@@ -26,7 +27,11 @@ export function HowItWorks() {
         <span className="chip">How it works</span>
         {STEPS.map((s, i) => (
           <div key={s.title} className={`how-step${i === active ? ' active' : ''}`} onMouseEnter={() => setActive(i)}>
-            <h3 onClick={() => setActive(i)}>{s.title}</h3>
+            <h3>
+              <button aria-expanded={i === active} onClick={() => setActive(i)}>
+                {s.title}
+              </button>
+            </h3>
             {i === active && (
               <>
                 <p>{s.body}</p>

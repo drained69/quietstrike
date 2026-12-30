@@ -64,7 +64,7 @@ const H = 150;
 const PAD = 14;
 
 /** Profit at expiry against the BTC price: flat on one side of the strike, sloped on the other. */
-function PayoffChart({
+export function PayoffChart({
   terms,
   cost,
   even,

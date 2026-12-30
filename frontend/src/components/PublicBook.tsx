@@ -29,7 +29,7 @@ export function PublicBook() {
     <div className="book public-book">
       <div className="book-head">
         <div>
-          <h2 className="mono-title">Live right now</h2>
+          <h2 className="mono-title">Latest options</h2>
           <p className="muted small">
             Real options from the contract, as everyone else sees them. Only the people in a trade can read its numbers.
           </p>
@@ -49,6 +49,8 @@ export function PublicBook() {
         const o = reads.data[i]?.result as Terms | undefined;
         if (!o) return null;
         const status = STATUS[o.status] ?? 'None';
+        // On-chain it stays live until someone settles it, but nobody can buy or exercise it any more.
+        const ended = Number(o.expiry) * 1000 <= Date.now() && status !== 'Settled' && status !== 'Cancelled';
         return (
           <div className="book-row" key={id.toString()}>
             <div className="book-cols">
@@ -61,7 +63,9 @@ export function PublicBook() {
               <div>{cipher(o.premium)}</div>
               <div className="small">{formatExpiry(o.expiry)}</div>
               <div>
-                <span className={`stage stage-${status.toLowerCase()}`}>{STAGE_LABEL[status] ?? status}</span>
+                <span className={`stage stage-${ended ? 'settled' : status.toLowerCase()}`}>
+                  {ended ? 'Expired' : (STAGE_LABEL[status] ?? status)}
+                </span>
               </div>
               <div />
             </div>

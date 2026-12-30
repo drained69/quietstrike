@@ -114,7 +114,7 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 Select <b>Exercise</b> to do the swap, or leave it to expire.
               </li>
             </ol>
-            <h4>What each setup step does</h4>
+            <h3 className="docs-sub">What each setup step does</h3>
             <Table
               head={['Step', 'What happens', 'Cost']}
               rows={[
@@ -122,7 +122,7 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 ['Get test tokens', 'Gives you public test BTC and USDC', 'Gas'],
                 ['Unlock your view', 'You sign a permit so this browser can decrypt your own data', 'Free signature'],
                 ['Shield tokens', 'Turns public tokens into confidential cBTC and cUSDC', 'Gas'],
-                ['Approve the desk', 'Lets the options contract move your cBTC and cUSDC for 30 days', 'Gas'],
+                ['Approve trading', 'Lets the options contract move your cBTC and cUSDC for 30 days', 'Gas'],
               ]}
             />
           </>
@@ -145,9 +145,9 @@ const GROUPS: { name: string; sections: Section[] }[] = [
               ]}
             />
             <p>
-              <b>Example.</b> Alice locks 0.1 cBTC and sells Bob a call with a strike of 110,000 for a premium of 150
-              cUSDC. If BTC goes above 110,000, Bob can pay 11,000 cUSDC and take the cBTC. If not, Bob lets it expire
-              and Alice keeps both the 150 cUSDC and her cBTC.
+              <b>Example.</b> Alice locks 0.1 cBTC and sells Bob a call with a strike of 55,000 for a premium of 150
+              cUSDC. If BTC goes above 55,000, Bob can pay 5,500 cUSDC and take the cBTC. If not, Bob lets it expire and
+              Alice keeps both the 150 cUSDC and her cBTC.
             </p>
           </>
         ),
@@ -423,7 +423,7 @@ const GROUPS: { name: string; sections: Section[] }[] = [
         body: (
           <>
             <Table head={['Value', 'On-chain form', 'Who can decrypt']} rows={PRIVACY_ROWS} />
-            <h4>What stays public</h4>
+            <h3 className="docs-sub">What stays public</h3>
             <p>
               Wallet addresses, the token pair, expiry, stage and the time of each transaction. Read access is also
               permanent once granted on an option: a former holder or an invited bidder can still read the terms they
@@ -467,7 +467,7 @@ const GROUPS: { name: string; sections: Section[] }[] = [
               On-chain data is public forever, so someone could copy ciphertexts today and try to decrypt them once
               quantum computers are powerful enough. This is called “harvest now, decrypt later”.
             </p>
-            <h4>Covered today</h4>
+            <h3 className="docs-sub">Covered today</h3>
             <ul>
               <li>
                 <b>Encrypted values.</b> Terms, bids, balances and the computations on them use Zama&apos;s TFHE. It is
@@ -480,7 +480,7 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 planned for Q1 2027.
               </li>
             </ul>
-            <h4>Not covered yet</h4>
+            <h3 className="docs-sub">Not covered yet</h3>
             <ul>
               <li>
                 <b>Signatures.</b> Wallets, BNB Chain and the decryption results checked by the contract still use
@@ -589,7 +589,7 @@ const GROUPS: { name: string; sections: Section[] }[] = [
                 'Either a transaction is still running, or something is missing, such as gas or shielded tokens. The Start tab shows which setup step is next.',
               ],
               [
-                'My wallet asks me to approve the desk again',
+                'My wallet asks me to approve trading again',
                 'Approvals last 30 days. When one runs out, the app asks for it again before you write or exercise.',
               ],
               [

@@ -15,6 +15,12 @@ const deploymentId = process.argv[3] ?? `chain-${chainId}`;
 const file = join(root, `ignition/deployments/${deploymentId}/deployed_addresses.json`);
 if (!placeholder && !existsSync(file)) throw new Error(`No deployment found at ${file}`);
 const deployed = placeholder ? {} : JSON.parse(readFileSync(file, 'utf8'));
+// OptionResale is an add-on with its own deployment record, `<deploymentId>-resale`.
+const addOn = join(root, `ignition/deployments/${deploymentId}-resale/deployed_addresses.json`);
+if (!placeholder && existsSync(addOn)) {
+  const resale = Object.entries(JSON.parse(readFileSync(addOn, 'utf8'))).filter(([k]) => k.endsWith('#OptionResale'));
+  Object.assign(deployed, Object.fromEntries(resale));
+}
 const OFFICIAL = {
   mUSDC: '0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC',
   cUSDC: '0xbD875FBC6048461f703691793049Da082CeF9e78',

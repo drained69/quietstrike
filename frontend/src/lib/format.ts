@@ -57,7 +57,7 @@ const CONTRACT_ERRORS: Record<string, string> = {
 
 /** Errors raised by the ERC-7984 tokens, which the options ABI cannot decode. */
 const TOKEN_ERRORS: Record<string, string> = {
-  '0x79f2cb38': 'The desk is not approved to move your tokens. Approve it on the Wallet tab.', // ERC7984UnauthorizedSpender
+  '0x79f2cb38': 'Trading is not approved for your tokens. Approve it on the Wallet tab.', // ERC7984UnauthorizedSpender
 };
 
 const waitText = (until: unknown) => {
@@ -99,6 +99,7 @@ export function errorMessage(e: unknown): string {
   const err = e as { shortMessage?: string; message?: string };
   const msg = (err.shortMessage ?? err.message ?? String(e)).split('\n')[0];
   // Zama ACL refusals quote full handles and addresses; say what it means instead.
+  if (/^failed to decrypt/i.test(msg)) return "These values couldn't be decrypted just now.";
   if (/not entitled to decrypt|needs an on-chain ACL grant/i.test(msg)) {
     return 'This wallet has not been given access to one of these values.';
   }
