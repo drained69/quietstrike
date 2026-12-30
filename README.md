@@ -83,8 +83,7 @@ expiry date, but none of these figures, nor that the option was a call.
 - **Sealed-bid Vickrey auctions.** Bids and the reserve are never published. The winner pays the second-highest bid, never
   below the reserve, and only the winner's address is decrypted.
 - **Private resale.** The `OptionResale` add-on lets a holder sell before expiry at an encrypted price, swapping the option
-  and the payment together. It is [deployed](#deployed-contracts), but switched off in the hosted app until it has been
-  tested against the live Zama network.
+  and the payment together. It is live in the app and [tested on BSC testnet](#testing).
 - **Live profit view.** Break-even, profit if exercised now and a payoff chart for every option you can read, worked out in
   the browser. The BTC price is Chainlink's testnet feed, for display only; no contract reads it.
 - **Expiry tools.** Shared Friday 08:00 UTC expiries, so an option does not stand out by its public date; a calendar reminder
