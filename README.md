@@ -444,8 +444,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. No API key is needed. The checked-in configuration also turns on private resale, which the
-hosted app does not show yet. To use a private RPC endpoint, copy `.env.example` to `.env.local` and set
+Open http://localhost:5173. No API key is needed. To use a private RPC endpoint, copy `.env.example` to `.env.local` and set
 `VITE_BSC_TESTNET_RPC_URL`.
 
 | Frontend command       | Purpose                                 |
@@ -541,17 +540,17 @@ The 50 end-to-end tests run on the FHEVM mock, which simulates encrypted inputs,
 
 The following flows were also run through the application on BSC testnet, against the live Zama relayer and KMS:
 
-| Flow                                                 | Result                                                          |
-| ---------------------------------------------------- | --------------------------------------------------------------- |
-| Setup: faucet, permit, shield, approve               | Passed                                                          |
-| Demo call: request, buy, confirm, exercise           | Passed                                                          |
-| Two-wallet call: write, buy, confirm, expire, settle | Passed                                                          |
-| Auction with bids of 4 and 6 cUSDC                   | The 6 cUSDC bidder won and paid 4; the other withdrew 4 in full |
-| Put: write, verify funding, cancel                   | Passed                                                          |
-| Position transfer, delegation and delegated reading  | Passed                                                          |
-| Joint disclosure of terms after expiry               | Passed                                                          |
-| Unshield cUSDC to public USDC                        | Passed                                                          |
-| Private resale                                       | Not yet run on testnet; covered by the 12 resale tests          |
+| Flow                                                 | Result                                                                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Setup: faucet, permit, shield, approve               | Passed                                                                                                                               |
+| Demo call: request, buy, confirm, exercise           | Passed                                                                                                                               |
+| Two-wallet call: write, buy, confirm, expire, settle | Passed                                                                                                                               |
+| Auction with bids of 4 and 6 cUSDC                   | The 6 cUSDC bidder won and paid 4; the other withdrew 4 in full                                                                      |
+| Put: write, verify funding, cancel                   | Passed                                                                                                                               |
+| Position transfer, delegation and delegated reading  | Passed                                                                                                                               |
+| Joint disclosure of terms after expiry               | Passed                                                                                                                               |
+| Unshield cUSDC to public USDC                        | Passed                                                                                                                               |
+| Private resale: list, invite, pay, settle            | Passed: [option 26 changed hands](https://testnet.bscscan.com/tx/0x8665c4f9f7731769357d2c090de4947ea9cf0ddf7a89cda44f356dbc5ed90518) |
 
 ## Performance and cost
 
@@ -634,7 +633,6 @@ private contact, and share the details there.
 | Limitation                                                          | Plan                                                                                                         |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Test tokens only                                                    | Use registry-listed confidential wrappers of real assets                                                     |
-| Private resale is off in the hosted app                             | Turn it on after testing it with the live Zama network                                                       |
 | Internal review only                                                | Commission an independent audit before holding real collateral                                               |
 | Settlement after expiry needs a transaction                         | Operate a keeper; anyone can already settle                                                                  |
 | Purchases and auction awards depend on Zama's KMS                   | Relay automatically from the keeper; any user can already relay a result                                     |
